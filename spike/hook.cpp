@@ -11,7 +11,7 @@
 #include <share.h>
 
 static FILE* g_log; static CRITICAL_SECTION g_cs; static DWORD g_t0;
-static char g_dir[MAX_PATH];
+static char g_dir[MAX_PATH]; static bool g_test; // FO2_TEST: stil, buiten beeld, zonder echte invoer. Anders: gewoon spelen.
 static void L(const char* f, ...) {
     if (!g_log) return;
     EnterCriticalSection(&g_cs);
@@ -38,6 +38,8 @@ static void* Iat(const char* dll, const char* name, WORD ord, void* repl) {
     }
     L("IAT niet gevonden: %s %s %u", dll, name ? name : "", ord); return 0;
 }
+#include "vfs.h"
+#include "version.h"
 static void* Vt(void* obj, int i, void* repl) {
     void** v = *(void***)obj; if (v[i] == repl) return 0;
     DWORD o; VirtualProtect(v + i, 4, PAGE_READWRITE, &o); void* old = v[i]; v[i] = repl; VirtualProtect(v + i, 4, o, &o); return old;
@@ -136,7 +138,7 @@ static FARPROC WINAPI h_GPA(HMODULE m, LPCSTR n) { if ((DWORD)n > 0xFFFF && !str
 static void StGo();
 static HRESULT (WINAPI* o_CreateDevice)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
 static HRESULT (WINAPI* o_Reset)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
-static void Win(D3DPRESENT_PARAMETERS* p) {
+static void Win(D3DPRESENT_PARAMETERS* p) { if (!g_test) return;
     L("present %ux%u fmt=%d windowed=%d", p->BackBufferWidth, p->BackBufferHeight, p->BackBufferFormat, p->Windowed);
     p->Windowed = TRUE; p->FullScreen_RefreshRateInHz = 0; p->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
 }
@@ -184,8 +186,10 @@ static void Script(IDirect3DDevice9* d) {
     else if (!strncmp(line, "up ", 3)) Key(strtol(line + 3, 0, 16), true);
     else if (!strncmp(line, "wait ", 5)) next = now + atoi(line + 5);
     else if (!strcmp(line, "shot")) Shot(d);
+    else if (!strncmp(line, "dump ", 5)) { char p[MAX_PATH]; sprintf_s(p, "%s\\%s.mem", g_dir, line + 5); FILE* f = _fsopen(p, "wb", 0x20); if (f) { fwrite((void*)0x681000, 1, 0x903000 - 0x681000, f); fclose(f); } }
 }
-static void Frame(IDirect3DDevice9* d) {
+#include "menu.h"
+static void Frame(IDirect3DDevice9* d) { DrawVersion(d); if (!g_test) { InterlockedIncrement(&g_frames); return; }
     static DWORD last, frames; frames++; InterlockedIncrement(&g_frames); Script(d);
     if (GetTickCount() - last > 30000) { L("frames %lu", frames); frames = 0; last = GetTickCount(); }
     Sleep(5);
@@ -211,7 +215,7 @@ static const char* A(const sockaddr* s, char* b) {
     if (!s) return "-"; const sockaddr_in* i = (const sockaddr_in*)s; const BYTE* p = (const BYTE*)&i->sin_addr;
     sprintf_s(b, 32, "%u.%u.%u.%u:%u", p[0], p[1], p[2], p[3], (p[0], ntohs(i->sin_port))); return b;
 }
-static void Dump(const char* w, SOCKET s, const char* a, const char* d, int n) {
+static void Dump(const char* w, SOCKET s, const char* a, const char* d, int n) { if (!g_test) return;
     static LONG cnt; LONG c = InterlockedIncrement(&cnt); if (c > 400 && c % 200) return;
     char h[300] = ""; for (int i = 0; i < n && i < 120; i++) sprintf_s(h + i * 2, 4, "%02X", (BYTE)d[i]);
     L("%s s=%u %s len=%d %s", w, (unsigned)s, a, n, h);
@@ -344,31 +348,37 @@ static LONG WINAPI Crash(EXCEPTION_POINTERS* e) {
 BOOL WINAPI DllMain(HINSTANCE me, DWORD r, LPVOID) {
     if (r != DLL_PROCESS_ATTACH) return TRUE;
     InitializeCriticalSection(&g_cs); g_t0 = GetTickCount();
-    GetCurrentDirectoryA(MAX_PATH, g_dir); char p[MAX_PATH]; sprintf_s(p, "%s\\spike.log", g_dir);
+    GetCurrentDirectoryA(MAX_PATH, g_dir); char p[MAX_PATH]; g_test = GetEnvironmentVariableA("FO2_TEST", 0, 0) != 0; sprintf_s(p, g_test ? "%s\\spike.log" : "%s\\FlatOut2Online.log", g_dir);
     g_log = _fsopen(p, "w", 0x20); L("start %s", GetCommandLineA());
     AddVectoredExceptionHandler(1, Crash); { char v[8]; if (GetEnvironmentVariableA("FO2_LOOP", v, 8)) g_loop = atoi(v); L("FO2_LOOP=%d", g_loop); }
+    vf::Start();
     { char m[MAX_PATH]; GetModuleFileNameA(me, m, MAX_PATH); char* z = strrchr(m, 92); if (z) *z = 0; st::Start(m, g_loop); }
+    { BYTE* a = (BYTE*)0x5A6180; static const BYTE c[] = {0x8B,0x08,0x50,0xFF,0x51,0x44}; DWORD o; if (!memcmp(a, c, 6)) { VirtualProtect(a, 6, PAGE_EXECUTE_READWRITE, &o); a[0] = 0x50; a[1] = 0xE8; *(DWORD*)(a + 2) = (DWORD)g_Present - (DWORD)(a + 6); VirtualProtect(a, 6, o, &o); } else L("Present-plek niet herkend"); }
+    if (g_test) {
     // FSOUND_SetOutput(-1 = automatisch) kiest altijd waveOut, dat hieronder stil is gemaakt.
     { static const BYTE c[] = {0xB8,1,0,0,0,0xEB,0x0A}; DWORD o; BYTE* a = (BYTE*)0x619E33; if (*a == 0xE8) { VirtualProtect(a, 7, PAGE_EXECUTE_READWRITE, &o); memcpy(a, c, 7); VirtualProtect(a, 7, o, &o); } else L("onbekende exe"); }
     // Introfilms overslaan (0x4C8520 speelt er een af, een argument).
     { BYTE* a = (BYTE*)0x4C8520; DWORD o; if (a[0] == 0x83 && a[2] == 0x24) { VirtualProtect(a, 3, PAGE_EXECUTE_READWRITE, &o); a[0] = 0xC2; a[1] = 4; a[2] = 0; VirtualProtect(a, 3, o, &o); } }
-    { BYTE* a = (BYTE*)0x5A6180; static const BYTE c[] = {0x8B,0x08,0x50,0xFF,0x51,0x44}; DWORD o; if (!memcmp(a, c, 6)) { VirtualProtect(a, 6, PAGE_EXECUTE_READWRITE, &o); a[0] = 0x50; a[1] = 0xE8; *(DWORD*)(a + 2) = (DWORD)g_Present - (DWORD)(a + 6); VirtualProtect(a, 6, o, &o); } else L("Present-plek niet herkend"); }
     { BYTE* a = (BYTE*)0x4E4ED0; if (a[0] == 0x53 && a[1] == 0x8B) Jmp(a, EvStub); a = (BYTE*)0x504C50; if (a[0] == 0x55 && a[3] == 0x83) Jmp(a, QuStub); }
     { void** v = (void**)0x676550; DWORD o; VirtualProtect(v, 4, PAGE_READWRITE, &o); *(void**)&o_PeerDel = *v; *v = h_PeerDel; VirtualProtect(v, 4, o, &o); }
     { void** v = (void**)0x674BF8; DWORD o; if ((DWORD)*v == 0x4F3560) { VirtualProtect(v, 4, PAGE_READWRITE, &o); *(void**)&o_Join = *v; *v = h_Join; VirtualProtect(v, 4, o, &o); } else L("toelating niet herkend"); }
+    }
     void* x;
+    if (g_test) {
     H("WINMM.dll", "waveOutGetNumDevs", 0, h_NumDevs, x); H("WINMM.dll", "waveInGetNumDevs", 0, h_NoDevs, x); H("WINMM.dll", "waveOutGetDevCapsA", 0, h_outCaps, x); H("WINMM.dll", "waveOutClose", 0, h_ok1, x); H("WINMM.dll", "waveOutReset", 0, h_outReset, x); H("WINMM.dll", "waveOutPrepareHeader", 0, h_prep, x); H("WINMM.dll", "waveOutUnprepareHeader", 0, h_unprep, x); H("WINMM.dll", "waveOutWrite", 0, h_write, x); H("WINMM.dll", "waveOutGetPosition", 0, h_pos, x);
-    H("iphlpapi.dll", "GetAdaptersInfo", 0, h_Adapters, o_Adapters);
     H("WINMM.dll", "waveOutOpen", 0, h_waveOpen, x); H("WINMM.dll", "waveInOpen", 0, h_inOpen, x);
     H("KERNEL32.dll", "LoadLibraryA", 0, h_LoadLibraryA, o_LoadLibraryA); H("ole32.dll", "CoCreateInstance", 0, h_CoCreate, o_CoCreate);
     H("USER32.dll", "SetWindowsHookExA", 0, h_SetHook, x); H("USER32.dll", "UnhookWindowsHookEx", 0, h_Unhook, x); H("USER32.dll", "MessageBoxA", 0, h_MsgBox, x);
     H("USER32.dll", "DialogBoxParamA", 0, h_Dlg, x); H("KERNEL32.dll", "GetProcAddress", 0, h_GPA, o_GPA);
     H("USER32.dll", "CreateWindowExA", 0, h_CreateWindow, o_CreateWindow); H("USER32.dll", "ShowWindow", 0, h_ShowWindow, o_ShowWindow);
     H("USER32.dll", "SetFocus", 0, h_SetFocus, x); H("USER32.dll", "GetForegroundWindow", 0, h_GetFg, x); H("USER32.dll", "ShowCursor", 0, h_ShowCursor, x);
-    H("USER32.dll", "SetCursor", 0, h_SetCursor, x); H("USER32.dll", "GetKeyState", 0, h_KeyState, x); H("d3d9.dll", "Direct3DCreate9", 0, h_D3D, o_D3D);
+    H("USER32.dll", "SetCursor", 0, h_SetCursor, x); H("USER32.dll", "GetKeyState", 0, h_KeyState, x);
+    }
+    H("iphlpapi.dll", "GetAdaptersInfo", 0, h_Adapters, o_Adapters);
+    H("d3d9.dll", "Direct3DCreate9", 0, h_D3D, o_D3D);
     H("WS2_32.dll", 0, 2, h_bind, o_bind); H("WS2_32.dll", 0, 23, h_socket, o_socket); H("WS2_32.dll", 0, 21, h_sso, o_sso);
     H("WS2_32.dll", 0, 20, h_sendto, o_sendto); H("WS2_32.dll", 0, 17, h_recvfrom, o_recvfrom); H("WS2_32.dll", 0, 4, h_connect, o_connect);
     H("WS2_32.dll", 0, 52, h_ghbn, o_ghbn); H("WS2_32.dll", "WSAGetOverlappedResult", 0, h_GOR, o_GOR); H("WS2_32.dll", "WSASendTo", 0, h_WSASendTo, o_WSASendTo); H("WS2_32.dll", "WSARecvFrom", 0, h_WSARecvFrom, o_WSARecvFrom);
-    CreateThread(0, 0, Watch, 0, 0, 0); CreateThread(0, 0, Peers, 0, 0, 0);
+    if (g_test) { CreateThread(0, 0, Watch, 0, 0, 0); CreateThread(0, 0, Peers, 0, 0, 0); }
     return TRUE;
 }

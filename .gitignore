@@ -10,3 +10,7 @@
 *.sav
 *.log
 Savegame/
+*.ico
+*.res
+*.rc
+*.mem

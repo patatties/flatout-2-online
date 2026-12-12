@@ -2,7 +2,7 @@
 
 Stand: 12 december 2026. Lees eerst `CLAUDE.md`, dan `docs/PLAN.md`, dan dit.
 
-**Kort:** twee kopieen op een pc rijden samen een race, via LAN en via een nagebootste Steam-verbinding. Met echte Steam (Spacewar) start het spel en wordt een lobby gemaakt en teruggevonden. Een race tussen twee Steam-accounts is nog niet getest, en er is nog geen versie om uit te brengen.
+**Kort:** twee kopieen op een pc rijden samen een race, via LAN en via een nagebootste Steam-verbinding. Met echte Steam (Spacewar) start het spel en wordt een lobby gemaakt en teruggevonden. Een race tussen twee Steam-accounts is nog niet getest, en er is nog geen release. Alles zit in een enkele `.exe`; daaruit rijden twee kopieen samen een race.
 
 ## Spelbestanden
 
@@ -69,7 +69,20 @@ Niet getest: pakketten via Steam tussen twee accounts, twee pc's, meer dan twee 
 
 Let op bij de testscripts: na ongeveer 15 s op het titelscherm raakt de eerste toets soms kwijt. Daarom tellen de scripts vanaf de start van het spel.
 
+## De ene .exe
+
+- Bouwen: `build.cmd <bin> <icoon.ico>`, leg `steam_api.dll` en `d3dx9_30.dll` in `<bin>`, dan `pack.ps1 -Game <gog-map> -Bin <bin> -Out "FlatOut 2 Online.exe"`. Het icoon komt uit de GOG-bestanden (`goggame-1207660523.ico`). De uitvoer is prive.
+- Indeling (`pack.h`): starter in de eerste 4 MB (ruimte voor latere updates), daarna de spelbestanden, de kleine programmadelen, de tabel en een voet. Boven 4 GB weigert `pack.ps1`.
+- De grote `.bfs`-bestanden worden nooit uitgepakt. `vfs.h` laat het spel ze rechtstreeks uit de `.exe` lezen. Het spel controleert eerst met `FindFirstFile` of een bestand bestaat; ook dat wordt afgevangen.
+- Uitgepakt naar `Documenten\My Games\FlatOut 2\bin` (ongeveer 6 MB): `FlatOut2.exe`, `hook.dll`, `steam_api.dll`, `d3dx9_30.dll`. Saves en instellingen staan in `...\Savegame`, het logboek is `FlatOut2Online.log`. `FO2_HOME` kiest een andere map.
+- Zonder `FO2_TEST` draait de speelstand: gewoon beeld, geluid en bediening, met Steam aan. Met `FO2_TEST=1` is het stil, buiten beeld en zonder echte invoer.
+- Versie: `version.h`, getekend door `menu.h`. Het nummer verdwijnt tijdens een race (`[0x8E8424]` is dan niet 0).
+- Test: `one.ps1` (twee kopieen uit de ene `.exe`, race via nep-Steam).
+
+Niet getest: de speelstand zelf (beeld, geluid, echte bediening), een pc zonder eerdere installatie, en terug naar het menu na een race.
+
 ## Volgende stappen
 
-1. Race tussen twee Steam-accounts op twee pc's.
-2. Daarna de stappen 2 t/m 8 van `docs/PLAN.md`. Van stap 2 bestaat de basis al: Steam-spellen komen in de gewone LAN-lijst.
+1. Speelstand door Peter laten proberen.
+2. Race tussen twee Steam-accounts op twee pc's.
+3. Automatisch bijwerken van de `.exe`, daarna de rest van `docs/PLAN.md`.
