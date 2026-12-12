@@ -24,7 +24,7 @@ Automatisch bijwerken zonder GitHub-login vereist publieke releases. De repo bev
 3. **Menu.** Klein versienummer in het hoofdmenu.
 4. **Beeld.** Moderne resoluties en breedbeeld, met goede beeldhoek, HUD en menu's, en hoge framerates. Eerst meten of physics, timers en het netwerkverkeer van de framerate afhangen, ook met twee spelers op verschillende framerates. Aanwijzingen: ZolikaPatch (breedbeeld) en onze eigen metingen.
 5. **Stateless.** Saves, instellingen en logs naar `Documenten\My Games\FlatOut 2\`.
-6. **Verpakking en update.** Vanwege de omvang een `.exe` plus `.bin`. De update haalt alleen ons mod-deel op, controleert de hash en vervangt het in-place, met terugval op de oude versie.
+6. **Verpakking en update.** Vanwege de omvang een `.exe` plus `.bin`. De update haalt alleen ons mod-deel op, controleert de hash en vervangt het in-place, met terugval op de oude versie. De `.exe` krijgt het icoon van FlatOut 2, bij het bouwen uit de eigen spelbestanden gehaald; het icoon komt niet in de publieke repo.
 7. **TwoFly.** `--update-only` (exitcodes 0/1/2), `-host lan|steam`, `-who all|friends|private`, `-name`, `-join lan:<ip>|steam:<id>`, volgens de afspraken in gamesdev-tracker.
 8. **Release** via de aparte release-subagent.
 

@@ -29,6 +29,7 @@ Hieronder staan de programmeerregels van Peter. Ze gelden voor de coördinator e
 - **Auto-update:** mods en exe's die in publieke repo's worden bijgehouden, updaten automatisch bij het starten. Games waar we aan werken en die we modden, passen nieuwe releases van hun GitHub-repo automatisch toe.
 - **Eén executable:** games waar we aan werken, packen we voor privédoeleinden samen in één `.exe`, zodat ze makkelijk mee te nemen zijn. Ook die `.exe` houdt zichzelf actueel: bij een nieuwe release werkt hij het bestaande bestand ter plekke bij.
 - **Te groot voor één `.exe`?** Maak dan een `.exe` en een `.bin`, waarbij de `.bin` de overige onderdelen bevat.
+- **Icoon:** elke `.exe` die we maken, krijgt het relevante icoon (`.ico`) van de game.
 - **Stateless exe's:** games die naar één `.exe` worden gerepackt zijn stateless. Game-instellingen en andere stateful informatie worden opgeslagen in de gebruikersprofielmap, onder `Documenten\My Games\`.
 
 ## Beeld
