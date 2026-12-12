@@ -69,7 +69,9 @@ static HRESULT WINAPI h_CoCreate(REFCLSID c, LPUNKNOWN u, DWORD x, REFIID i, voi
     return o_CoCreate(c, u, x, i, p);
 }
 // ---- vensters
-static HHOOK WINAPI h_SetHook(int id, HOOKPROC, HINSTANCE, DWORD) { L("SetWindowsHookEx %d genegeerd", id); return 0; }
+// Wel een handle teruggeven: bij 0 stopt het spel met "Unable to hook keyboard".
+static HHOOK WINAPI h_SetHook(int id, HOOKPROC, HINSTANCE, DWORD) { L("SetWindowsHookEx %d genegeerd", id); return (HHOOK)0x5118; }
+static BOOL WINAPI h_Unhook(HHOOK) { return TRUE; }
 static int WINAPI h_MsgBox(HWND, LPCSTR t, LPCSTR c, UINT f) { L("MESSAGEBOX [%s] %s", c, t); return (f & 0xF) == MB_YESNO ? IDNO : IDOK; }
 // Instellingenvenster bij de eerste start: meteen OK met de standaardwaarden, zonder het te tonen.
 static INT_PTR WINAPI h_Dlg(HINSTANCE, LPCSTR t, HWND, DLGPROC, LPARAM) { L("DIALOG %p overgeslagen (OK)", t); return 1; }
@@ -108,11 +110,12 @@ static HRESULT WINAPI h_DI8(HINSTANCE h, DWORD v, REFIID i, void** o, void* u) {
 static FARPROC (WINAPI* o_GPA)(HMODULE, LPCSTR);
 static FARPROC WINAPI h_GPA(HMODULE m, LPCSTR n) {
     FARPROC f = o_GPA(m, n);
+    // De C-runtime haalt MessageBoxA zelf op voor foutmeldingen; die zou onzichtbaar blijven wachten.
+    if (f && HIWORD(n) && !strcmp(n, "MessageBoxA")) return (FARPROC)h_MsgBox;
     if (f && HIWORD(n) && !strcmp(n, "DirectInput8Create")) { *(void**)&o_DI8 = (void*)f; return (FARPROC)h_DI8; } return f;
 }// ---- Direct3D: altijd venster, plus schermafdruk
 static HRESULT (WINAPI* o_CreateDevice)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
 static HRESULT (WINAPI* o_Reset)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
-static HRESULT (WINAPI* o_Present)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
 static void Win(D3DPRESENT_PARAMETERS* p) {
     L("present %ux%u fmt=%d windowed=%d", p->BackBufferWidth, p->BackBufferHeight, p->BackBufferFormat, p->Windowed);
     p->Windowed = TRUE; p->FullScreen_RefreshRateInHz = 0; p->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
@@ -138,15 +141,21 @@ static void Shot(IDirect3DDevice9* d) {
     }
     if (s) s->Release(); if (rt) rt->Release(); bb->Release();
 }
-static HRESULT WINAPI h_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
-    static DWORD last, frames; frames++;
+extern volatile LONG g_frames;
+static void Frame(IDirect3DDevice9* d) {
+    static DWORD last, frames; frames++; InterlockedIncrement(&g_frames);
     if (GetTickCount() - last > 5000) { L("frames %lu", frames); frames = 0; last = GetTickCount(); Shot(d); }
     Sleep(5);
-    return o_Present(d, a, b, w, r);
+}
+// Direct3D wisselt de functietabel van het apparaat na CreateDevice, dus een haak in de tabel wordt overgeslagen.
+// Daarom wordt de enige Present-aanroep van het spel (0x5A6180) omgeleid; Reset wordt per frame opnieuw gehaakt.
+static HRESULT WINAPI g_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
+    void* v = Vt(d, 16, h_Reset); if (v) *(void**)&o_Reset = v;
+    Frame(d); return d->Present(a, b, w, r);
 }
 static HRESULT WINAPI h_CreateDevice(IDirect3D9* t, UINT a, D3DDEVTYPE y, HWND w, DWORD f, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** o) {
     Win(p); HRESULT r = o_CreateDevice(t, a, y, w, f, p, o); L("CreateDevice %08lX", r);
-    if (SUCCEEDED(r)) { void* v; if ((v = Vt(*o, 16, h_Reset))) *(void**)&o_Reset = v; if ((v = Vt(*o, 17, h_Present))) *(void**)&o_Present = v; }
+    if (SUCCEEDED(r)) { void* v; if ((v = Vt(*o, 16, h_Reset))) *(void**)&o_Reset = v; }
     return r;
 }
 static IDirect3D9* (WINAPI* o_D3D)(UINT);
@@ -183,6 +192,36 @@ static int WINAPI h_connect(SOCKET s, const sockaddr* a, int n) { char b[32]; L(
 static hostent* (WINAPI* o_ghbn)(const char*);
 static hostent* WINAPI h_ghbn(const char* n) { L("gethostbyname %s", n);
     if (n && strstr(n, "gamespy")) { WSASetLastError(WSAHOST_NOT_FOUND); return 0; } return o_ghbn(n); }
+// ---- waakhond: logt waar de threads staan zolang er geen beeld komt
+#include <tlhelp32.h>
+volatile LONG g_frames;
+static void Where(DWORD tid) {
+    HANDLE t = OpenThread(THREAD_ALL_ACCESS, FALSE, tid); if (!t) return;
+    static DWORD st[2048]; SIZE_T n = 0; CONTEXT c = {}; c.ContextFlags = CONTEXT_FULL;
+    if (SuspendThread(t) != (DWORD)-1) {
+        if (GetThreadContext(t, &c)) { MEMORY_BASIC_INFORMATION m; if (VirtualQuery((void*)c.Esp, &m, sizeof m)) { SIZE_T k = (BYTE*)m.BaseAddress + m.RegionSize - (BYTE*)c.Esp; n = k < sizeof st ? k : sizeof st; memcpy(st, (void*)c.Esp, n); } }
+        ResumeThread(t);
+    }
+    CloseHandle(t);
+    HMODULE h = 0; char mod[MAX_PATH] = "?"; GetModuleHandleExA(6, (LPCSTR)c.Eip, &h); if (h) GetModuleFileNameA(h, mod, MAX_PATH);
+    if (c.Eip == 0) return; char* b = strrchr(mod, '\\'); if (n == 0) return; L("thread %lu eip %08lX (%s+%lX) eax=%08lX ecx=%08lX esi=%08lX edi=%08lX", tid, c.Eip, b ? b + 1 : mod, c.Eip - (DWORD)h, c.Eax, c.Ecx, c.Esi, c.Edi);
+    // Alleen waarden die direct na een call in de exe wijzen.
+    char o[600] = ""; int q = 0;
+    for (SIZE_T i = 0; i < n / 4 && q < 24; i++) { DWORD a = st[i]; if (a < 0x401010 || a >= 0x668000) continue; BYTE* p = (BYTE*)a;
+        if (p[-5] == 0xE8 || (p[-6] == 0xFF && p[-5] == 0x15) || (p[-2] == 0xFF && (p[-1] & 0x38) == 0x10) || (p[-3] == 0xFF && (p[-2] & 0x38) == 0x10) || (p[-6] == 0xFF && (p[-5] & 0x38) == 0x10)) { sprintf_s(o + strlen(o), 20, " %06lX", a); q++; } }
+    if (q) L("   stack:%s", o);
+}
+static DWORD WINAPI Watch(void*) {
+    LONG last = -1;
+    for (int i = 0; i < 40; i++) {
+        Sleep(4000); LONG f = g_frames; if (f != last && f > 0) { last = f; continue; } last = f;
+        L("waakhond: geen beeld (frames %ld)", f);
+        HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); THREADENTRY32 e = {sizeof e};
+        for (BOOL k = Thread32First(s, &e); k; k = Thread32Next(s, &e)) if (e.th32OwnerProcessID == GetCurrentProcessId() && e.th32ThreadID != GetCurrentThreadId()) Where(e.th32ThreadID);
+        CloseHandle(s);
+    }
+    return 0;
+}
 #define H(d, n, o, h, s) *(void**)&s = Iat(d, n, o, h)
 static LONG WINAPI Crash(EXCEPTION_POINTERS* e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
@@ -197,11 +236,12 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD r, LPVOID) {
     AddVectoredExceptionHandler(1, Crash);
     // FSOUND_SetOutput(-1 = automatisch) kiest altijd waveOut, dat hieronder stil is gemaakt.
     { static const BYTE c[] = {0xB8,1,0,0,0,0xEB,0x0A}; DWORD o; BYTE* a = (BYTE*)0x619E33; if (*a == 0xE8) { VirtualProtect(a, 7, PAGE_EXECUTE_READWRITE, &o); memcpy(a, c, 7); VirtualProtect(a, 7, o, &o); } else L("onbekende exe"); }
+    { BYTE* a = (BYTE*)0x5A6180; static const BYTE c[] = {0x8B,0x08,0x50,0xFF,0x51,0x44}; DWORD o; if (!memcmp(a, c, 6)) { VirtualProtect(a, 6, PAGE_EXECUTE_READWRITE, &o); a[0] = 0x50; a[1] = 0xE8; *(DWORD*)(a + 2) = (DWORD)g_Present - (DWORD)(a + 6); VirtualProtect(a, 6, o, &o); } else L("Present-plek niet herkend"); }
     void* x;
     H("WINMM.dll", "waveOutGetNumDevs", 0, h_NumDevs, x); H("WINMM.dll", "waveInGetNumDevs", 0, h_NoDevs, x); H("WINMM.dll", "waveOutGetDevCapsA", 0, h_outCaps, x); H("WINMM.dll", "waveOutClose", 0, h_ok1, x); H("WINMM.dll", "waveOutReset", 0, h_outReset, x); H("WINMM.dll", "waveOutPrepareHeader", 0, h_prep, x); H("WINMM.dll", "waveOutUnprepareHeader", 0, h_unprep, x); H("WINMM.dll", "waveOutWrite", 0, h_write, x); H("WINMM.dll", "waveOutGetPosition", 0, h_pos, x);
     H("WINMM.dll", "waveOutOpen", 0, h_waveOpen, x); H("WINMM.dll", "waveInOpen", 0, h_inOpen, x);
     H("KERNEL32.dll", "LoadLibraryA", 0, h_LoadLibraryA, o_LoadLibraryA); H("ole32.dll", "CoCreateInstance", 0, h_CoCreate, o_CoCreate);
-    H("USER32.dll", "SetWindowsHookExA", 0, h_SetHook, x); H("USER32.dll", "MessageBoxA", 0, h_MsgBox, x);
+    H("USER32.dll", "SetWindowsHookExA", 0, h_SetHook, x); H("USER32.dll", "UnhookWindowsHookEx", 0, h_Unhook, x); H("USER32.dll", "MessageBoxA", 0, h_MsgBox, x);
     H("USER32.dll", "DialogBoxParamA", 0, h_Dlg, x); H("KERNEL32.dll", "GetProcAddress", 0, h_GPA, o_GPA);
     H("USER32.dll", "CreateWindowExA", 0, h_CreateWindow, o_CreateWindow); H("USER32.dll", "ShowWindow", 0, h_ShowWindow, o_ShowWindow);
     H("USER32.dll", "SetFocus", 0, h_SetFocus, x); H("USER32.dll", "GetForegroundWindow", 0, h_GetFg, x); H("USER32.dll", "ShowCursor", 0, h_ShowCursor, x);
@@ -209,5 +249,6 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD r, LPVOID) {
     H("WS2_32.dll", 0, 2, h_bind, o_bind); H("WS2_32.dll", 0, 23, h_socket, o_socket); H("WS2_32.dll", 0, 21, h_sso, o_sso);
     H("WS2_32.dll", 0, 20, h_sendto, o_sendto); H("WS2_32.dll", 0, 17, h_recvfrom, o_recvfrom); H("WS2_32.dll", 0, 4, h_connect, o_connect);
     H("WS2_32.dll", 0, 52, h_ghbn, o_ghbn); H("WS2_32.dll", "WSASendTo", 0, h_WSASendTo, o_WSASendTo); H("WS2_32.dll", "WSARecvFrom", 0, h_WSARecvFrom, o_WSARecvFrom);
+    CreateThread(0, 0, Watch, 0, 0, 0);
     return TRUE;
 }
