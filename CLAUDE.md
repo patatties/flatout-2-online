@@ -1,0 +1,30 @@
+# FlatOut 2 Online
+
+Mod/modernisering van FlatOut 2 met online spelen via LAN en Steam.
+
+Hieronder staan de programmeerregels van Peter. Ze gelden voor de coördinator en voor alle threads en (sub)agents.
+`CLAUDE.md` en `AGENTS.md` hebben dezelfde inhoud: wijzig ze altijd samen.
+
+## Werkwijze
+
+- **De coördinator coördineert.** Hij ontwikkelt niets zelf en zoekt zelf niets uit, behalve heel korte, snelle dingen. Al het grotere werk gaat naar subagents, zodat de coördinator bereikbaar blijft voor Peter terwijl zij werken.
+- **Kies een model dat bij de taak past**, voor zover de usage limits dat toestaan. Is een taak te pittig, geef hem dan aan een subagent met een sterker model.
+- **Releases** worden gemaakt door een losse release-agent.
+- **Ontwikkelwerk gebeurt in `OneDrive\GamesDev`**, in een eigen map die de agent daar voor zichzelf aanmaakt. Voor dit project is dat deze map: `OneDrive\gamesdev\flatout2-online-claude`. Andere mappen in `GamesDev` zijn van andere agents of projecten.
+
+## Testen
+
+- Testruns waar Peter niet bij betrokken is, draaien zelfstandig op de achtergrond: **zonder geluid** en **zonder muis of toetsenbord te grabben**. Peter moet ongestoord kunnen doorwerken op de ontwikkelserver.
+
+## Eisen aan mods en builds
+
+- **Versienummer:** toon het versienummer van de mod klein ergens in het hoofdmenu, voor troubleshooting en testen.
+- **Auto-update:** mods en exe's die in publieke repo's worden bijgehouden, updaten automatisch bij het starten.
+- **Stateless exe's:** games die naar één `.exe` worden gerepackt zijn stateless. Game-instellingen en andere stateful informatie worden opgeslagen in de gebruikersprofielmap, onder `Documenten\My Games\`.
+
+## Online spelen
+
+- **Moderniseer met courante LAN- en Steam-communicatie.** Spelen via internet moet via Steam makkelijk zijn.
+- **De interface past bij hoe het spel altijd al was.**
+- **Steam-fallback:** is een game niet of lastig op Steam te krijgen, of niet Steam-native, gebruik dan Spacewar (AppID 480).
+- **Lobby-browser:** voeg er een toe, zodat mensen lopende games makkelijk kunnen vinden als een game succesvol wordt.
