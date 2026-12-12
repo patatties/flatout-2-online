@@ -2,7 +2,7 @@
 
 Stand: 12 december 2026. Lees eerst `CLAUDE.md`, dan `docs/PLAN.md`, dan dit.
 
-**Kort:** het spel start op de achtergrond en twee kopieen op een pc rijden samen een LAN-race. Via Steam werkt er nog niets, en er is nog geen versie om uit te brengen.
+**Kort:** twee kopieen op een pc rijden samen een race, via LAN en via een nagebootste Steam-verbinding. Met echte Steam (Spacewar) start het spel en wordt een lobby gemaakt en teruggevonden. Een race tussen twee Steam-accounts is nog niet getest, en er is nog geen versie om uit te brengen.
 
 ## Spelbestanden
 
@@ -52,7 +52,24 @@ Werkmap op de laptop: `C:\flatout2work` met `gog`, `run-a`, `run-b` (hardlinks n
 
 Resultaat 12 december 2026: `race.ps1` geeft een race met twee spelers op een pc. A rijdt weg (66 km/u); B ziet zichzelf op plaats 2 en A verder op het kaartje. Niet getest: een hele race uitrijden, twee verschillende pc's, meer dan twee spelers.
 
+## De Steam-laag (`spike/steam.h`)
+
+- Elke speler krijgt een virtueel adres 10.77.h.l, berekend uit de SteamID. Op de draad is dat 127.77.h.l; daar luistert per speler en poort een socket die pakketten via ISteamNetworkingMessages doorgeeft. Het spel gebruikt zijn eigen UDP-code.
+- Zoeken in het LAN-menu gaat ook naar de hosts van gevonden lobby's (kenmerk `game=flatout2-online`). Het antwoord van een host is een broadcast en gaat naar alle bekende Steam-spelers.
+- Of er een spel openstaat, blijkt uit een eigen zoekvraag aan het spel (elke 2 s); dan wordt de lobby gemaakt, en anders gesloten.
+- De speler-id (MAC-adres) komt uit de SteamID.
+- Steam start pas na `CreateDevice`. Eerder crasht `gameoverlayrenderer.dll` daarin.
+- `FO2_STEAM=1` is echte Steam en heeft een 32-bits `steam_api.dll` naast `hook.dll` nodig (niet in de repo). `FO2_STEAM=fake` met `FO2_LOOP=n` vervangt Steam door UDP op deze pc. `FO2_LOBBY`: 2 openbaar (standaard), 1 vrienden, 3 onzichtbaar.
+
+Getest op 12 december 2026:
+- `race.ps1 -steam fake`: race met twee spelers, ongeveer 33 pakketten per seconde per richting.
+- `steam1.ps1`: een kopie met echte Steam, onzichtbare lobby gemaakt en na ongeveer 4 s teruggevonden in de zoeklijst.
+
+Niet getest: pakketten via Steam tussen twee accounts, twee pc's, meer dan twee spelers, een hele race, en de overlay in beeld.
+
+Let op bij de testscripts: na ongeveer 15 s op het titelscherm raakt de eerste toets soms kwijt. Daarom tellen de scripts vanaf de start van het spel.
+
 ## Volgende stappen
 
-1. Dezelfde pakketten via Steam Networking (AppID 480), met virtuele adressen per SteamID. Een echte test vraagt twee Steam-accounts op twee pc's.
-2. Daarna de stappen 2 t/m 7 van `docs/PLAN.md`.
+1. Race tussen twee Steam-accounts op twee pc's.
+2. Daarna de stappen 2 t/m 7 van `docs/PLAN.md`. Van stap 2 bestaat de basis al: Steam-spellen komen in de gewone LAN-lijst.

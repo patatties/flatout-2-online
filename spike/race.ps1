@@ -1,5 +1,6 @@
 # race.ps1: lan.ps1, daarna allebei een auto, B klaar, A start, A rijdt 8 s met gas
-& C:\flatout2work\lan.ps1
+param([string]$steam="")
+& C:\flatout2work\lan.ps1 -steam $steam
 Select-String -Path C:\flatout2work\run-a\spike.log -Pattern 'toelating:' | % Line
 $w='C:\flatout2work'; Remove-Item $w\run-?\shot*.bmp -ErrorAction SilentlyContinue
 function Send($c,$t){ [IO.File]::WriteAllText("$w\run-$c\cmd.txt",$t.Replace(';',"`n")) }

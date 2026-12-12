@@ -1,4 +1,5 @@
 // Test-hook voor FlatOut2.exe (GOG, v1.2): stil, zonder invoer over te nemen, met logging.
+#define FD_SETSIZE 512
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -122,8 +123,9 @@ static FARPROC (WINAPI* o_GPA)(HMODULE, LPCSTR);
 // De speler-id is het MAC-adres (GetAdaptersInfo). Twee kopieen op een pc hebben daardoor dezelfde id en de host weigert de tweede;
 // met FO2_LOOP krijgt elke kopie daarom een eigen adres.
 static int LoopNr() { char v[8]; return GetEnvironmentVariableA("FO2_LOOP", v, 8) ? atoi(v) : 0; }
+static bool StId(); static void StMac(BYTE*); // met Steam: uniek per account
 static DWORD (WINAPI* o_Adapters)(BYTE*, PULONG);
-static DWORD WINAPI h_Adapters(BYTE* a, PULONG n) { DWORD r = o_Adapters(a, n); int k = LoopNr(); if (!r && a && k) for (IP_ADAPTER_INFO* p = (IP_ADAPTER_INFO*)a; p; p = p->Next) if (p->AddressLength == 6) { BYTE m[6] = {2, 0xF0, 2, 0, 0, (BYTE)k}; memcpy(p->Address, m, 6); } L("GetAdaptersInfo -> %lu, eigen adres %d", r, k); return r; }
+static DWORD WINAPI h_Adapters(BYTE* a, PULONG n) { DWORD r = o_Adapters(a, n); int k = LoopNr(); bool sm = r || !a ? false : StId(); if (!r && a && (k || sm)) for (IP_ADAPTER_INFO* p = (IP_ADAPTER_INFO*)a; p; p = p->Next) if (p->AddressLength == 6) { BYTE m[6] = {2, 0xF0, 2, 0, 0, (BYTE)k}; if (sm) StMac(m); memcpy(p->Address, m, 6); } L("GetAdaptersInfo -> %lu, eigen adres %d", r, k); return r; }
 static FARPROC WINAPI h_GPA(HMODULE m, LPCSTR n) { if ((DWORD)n > 0xFFFF && !strcmp(n, "GetAdaptersInfo")) { *(void**)&o_Adapters = (void*)o_GPA(m, n); return o_Adapters ? (FARPROC)h_Adapters : 0; }
     FARPROC f = o_GPA(m, n);
     // De C-runtime haalt MessageBoxA zelf op voor foutmeldingen; die zou onzichtbaar blijven wachten.
@@ -131,6 +133,7 @@ static FARPROC WINAPI h_GPA(HMODULE m, LPCSTR n) { if ((DWORD)n > 0xFFFF && !str
     if (f && HIWORD(n) && !strcmp(n, "DirectInput8Create")) { *(void**)&o_DI8 = (void*)f; return (FARPROC)h_DI8; } return f;
 }
 // ---- Direct3D: altijd venster, plus schermafdruk
+static void StGo();
 static HRESULT (WINAPI* o_CreateDevice)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
 static HRESULT (WINAPI* o_Reset)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 static void Win(D3DPRESENT_PARAMETERS* p) {
@@ -194,7 +197,7 @@ static HRESULT WINAPI g_Present(IDirect3DDevice9* d, const RECT* a, const RECT* 
     Frame(d); return d->Present(a, b, w, r);
 }
 static HRESULT WINAPI h_CreateDevice(IDirect3D9* t, UINT a, D3DDEVTYPE y, HWND w, DWORD f, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** o) {
-    Win(p); HRESULT r = o_CreateDevice(t, a, y, w, f, p, o); L("CreateDevice %08lX", r);
+    Win(p); HRESULT r = o_CreateDevice(t, a, y, w, f, p, o); L("CreateDevice %08lX", r); if (SUCCEEDED(r)) StGo();
     if (SUCCEEDED(r)) { void* v; if ((v = Vt(*o, 16, h_Reset))) *(void**)&o_Reset = v; }
     return r;
 }
@@ -216,10 +219,14 @@ static void Dump(const char* w, SOCKET s, const char* a, const char* d, int n) {
 // Twee kopieen op een pc: FO2_LOOP=n geeft deze kopie een eigen adres 127.0.0.n, want de poorten 23756/23757 liggen vast. Gebruik n = 2 t/m 5: 127.0.0.1 slaat het spel over (0x5026D9).
 // Een broadcast gaat dan naar 127.0.0.2 t/m .5, behalve naar onszelf.
 static int g_loop;
+#include "steam.h"
+static void StGo() { if (st::g_go) SetEvent(st::g_go); }
+static bool StId() { return st::On(); }
+static void StMac(BYTE* m) { *(DWORD*)(m + 2) = (DWORD)st::g_self; }
 // Het spel ziet 10.77.0.n (het behandelt alleen 10.x, 172.16.x en 192.168.x als LAN); op de draad is dat 127.0.0.n.
 static const DWORD VNET = 0x0A4D0000;
-static void ToGame(sockaddr* a) { if (!g_loop || !a) return; DWORD& x = ((sockaddr_in*)a)->sin_addr.s_addr; if ((ntohl(x) & 0xFFFFFF00) == 0x7F000000) x = htonl(VNET | (ntohl(x) & 0xFF)); }
-static const sockaddr* ToWire(const sockaddr* a, sockaddr_in& z) { if (!g_loop || !a) return a; z = *(const sockaddr_in*)a; DWORD x = ntohl(z.sin_addr.s_addr); if ((x & 0xFFFFFF00) != VNET) return a; z.sin_addr.s_addr = htonl(0x7F000000 | (x & 0xFF)); return (const sockaddr*)&z; }
+static void ToGame(sockaddr* a) { if ((!g_loop && !st::g_mode) || !a) return; DWORD& x = ((sockaddr_in*)a)->sin_addr.s_addr; if ((ntohl(x) & 0xFFFFFF00) == 0x7F000000) x = htonl(VNET | (ntohl(x) & 0xFF)); else if ((ntohl(x) & 0xFFFF0000) == st::WNETS) x = htonl(VNET | (ntohl(x) & 0xFFFF)); }
+static const sockaddr* ToWire(const sockaddr* a, sockaddr_in& z) { if ((!g_loop && !st::g_mode) || !a) return a; z = *(const sockaddr_in*)a; DWORD x = ntohl(z.sin_addr.s_addr); if (st::g_mode && (x & 0xFFFF0000) == VNET && (x & 0xFF00)) { z.sin_addr.s_addr = htonl(st::WNETS | (x & 0xFFFF)); return (const sockaddr*)&z; } if (st::g_mode == 1 || (x & 0xFFFFFF00) != VNET) return a; z.sin_addr.s_addr = htonl(0x7F000000 | (x & 0xFF)); return (const sockaddr*)&z; }
 static bool Bcast(const sockaddr* a) { return g_loop && a && ((const sockaddr_in*)a)->sin_addr.s_addr == INADDR_BROADCAST; }
 static sockaddr_in Loop(const sockaddr* a, int n) { sockaddr_in i = *(const sockaddr_in*)a; i.sin_addr.s_addr = htonl(0x7F000000 | n); return i; }
 static int (WINAPI* o_bind)(SOCKET, const sockaddr*, int);
@@ -229,11 +236,11 @@ static SOCKET WINAPI h_socket(int a, int t, int p) { SOCKET s = o_socket(a, t, p
 static int (WINAPI* o_sso)(SOCKET, int, int, const char*, int);
 static int WINAPI h_sso(SOCKET s, int l, int o, const char* v, int n) { int r = o_sso(s, l, o, v, n); L("setsockopt s=%u %x/%x=%d -> %d", (unsigned)s, l, o, n >= 4 ? *(int*)v : 0, r); return r; }
 static int (WINAPI* o_sendto)(SOCKET, const char*, int, int, const sockaddr*, int);
-static int WINAPI h_sendto(SOCKET s, const char* d, int n, int f, const sockaddr* a, int l) { char b[32]; if (Bcast(a)) { Dump("broadcast", s, A(a, b), d, n); for (int i = 2; i <= 5; i++) if (i != g_loop) { sockaddr_in z = Loop(a, i); o_sendto(s, d, n, f, (sockaddr*)&z, sizeof z); } return n; } sockaddr_in y; int r = o_sendto(s, d, n, f, ToWire(a, y), l); int e = WSAGetLastError(); Dump("sendto", s, A(a, b), d, n); if (r < 0) L("  fout %d", e); WSASetLastError(e); return r; }
+static int WINAPI h_sendto(SOCKET s, const char* d, int n, int f, const sockaddr* a, int l) { char b[32]; if (st::g_mode && a && ((const sockaddr_in*)a)->sin_addr.s_addr == INADDR_BROADCAST) { if (st::Search(s, ntohs(((const sockaddr_in*)a)->sin_port), d, n) || st::g_mode == 2) return n; } if (Bcast(a)) { Dump("broadcast", s, A(a, b), d, n); for (int i = 2; i <= 5; i++) if (i != g_loop) { sockaddr_in z = Loop(a, i); o_sendto(s, d, n, f, (sockaddr*)&z, sizeof z); } return n; } sockaddr_in y; int r = o_sendto(s, d, n, f, ToWire(a, y), l); int e = WSAGetLastError(); Dump("sendto", s, A(a, b), d, n); if (r < 0) L("  fout %d", e); WSASetLastError(e); return r; }
 static int (WINAPI* o_recvfrom)(SOCKET, char*, int, int, sockaddr*, int*);
 static int WINAPI h_recvfrom(SOCKET s, char* d, int n, int f, sockaddr* a, int* l) { char b[32]; int r = o_recvfrom(s, d, n, f, a, l); int e = WSAGetLastError(); if (r >= 0) ToGame(a); if (r >= 0) Dump("recvfrom", s, A(a, b), d, r); WSASetLastError(e); return r; }
 static int (WINAPI* o_WSASendTo)(SOCKET, LPWSABUF, DWORD, LPDWORD, DWORD, const sockaddr*, int, LPWSAOVERLAPPED, LPWSAOVERLAPPED_COMPLETION_ROUTINE);
-static int WINAPI h_WSASendTo(SOCKET s, LPWSABUF w, DWORD c, LPDWORD n, DWORD f, const sockaddr* a, int l, LPWSAOVERLAPPED o, LPWSAOVERLAPPED_COMPLETION_ROUTINE r) { char b[32]; Dump("WSASendTo", s, A(a, b), w->buf, w->len); sockaddr_in z; if (Bcast(a)) { int x = g_loop == 2 ? 3 : 2; for (int i = 2; i <= 5; i++) if (i != g_loop && i != x) { z = Loop(a, i); o_sendto(s, w->buf, w->len, f, (sockaddr*)&z, sizeof z); } z = Loop(a, x); a = (sockaddr*)&z; } else a = ToWire(a, z); return o_WSASendTo(s, w, c, n, f, a, l, o, r); }
+static int WINAPI h_WSASendTo(SOCKET s, LPWSABUF w, DWORD c, LPDWORD n, DWORD f, const sockaddr* a, int l, LPWSAOVERLAPPED o, LPWSAOVERLAPPED_COMPLETION_ROUTINE r) { char b[32]; Dump("WSASendTo", s, A(a, b), w->buf, w->len); sockaddr_in z; bool drop = st::g_mode && a && ((const sockaddr_in*)a)->sin_addr.s_addr == INADDR_BROADCAST && (st::Search(s, ntohs(((const sockaddr_in*)a)->sin_port), w->buf, w->len) || st::g_mode == 2); if (drop) { z = *(const sockaddr_in*)a; z.sin_port = htons((WORD)(24900 + g_loop)); z.sin_addr.s_addr = htonl(st::ProbeAddr()); a = (sockaddr*)&z; } else if (Bcast(a)) { int x = g_loop == 2 ? 3 : 2; for (int i = 2; i <= 5; i++) if (i != g_loop && i != x) { z = Loop(a, i); o_sendto(s, w->buf, w->len, f, (sockaddr*)&z, sizeof z); } z = Loop(a, x); a = (sockaddr*)&z; } else a = ToWire(a, z); return o_WSASendTo(s, w, c, n, f, a, l, o, r); }
 static struct { LPWSAOVERLAPPED o; char* b; sockaddr* a; } g_ov[16]; // lopende ontvangsten, om de inhoud te loggen
 static BOOL (WINAPI* o_GOR)(SOCKET, LPWSAOVERLAPPED, LPDWORD, BOOL, LPDWORD);
 static BOOL WINAPI h_GOR(SOCKET s, LPWSAOVERLAPPED o, LPDWORD n, BOOL w, LPDWORD f) { BOOL r = o_GOR(s, o, n, w, f); int e = WSAGetLastError(); if (r) for (int i = 0; i < 16; i++) if (g_ov[i].o == o) { char b[32]; ToGame(g_ov[i].a); Dump("ontvangen", s, A(g_ov[i].a, b), g_ov[i].b, *n); } WSASetLastError(e); return r; }
@@ -243,7 +250,7 @@ static int (WINAPI* o_connect)(SOCKET, const sockaddr*, int);
 static int WINAPI h_connect(SOCKET s, const sockaddr* a, int n) { char b[32]; L("connect s=%u %s", (unsigned)s, A(a, b)); return o_connect(s, a, n); }
 static hostent* (WINAPI* o_ghbn)(const char*);
 static hostent* WINAPI h_ghbn(const char* n) { L("gethostbyname %s", n); Trace("  vanuit");
-    if (n && strstr(n, "gamespy")) { WSASetLastError(WSAHOST_NOT_FOUND); return 0; } hostent* h = o_ghbn(n); char me[256]; if (g_loop && h && !gethostname(me, 256) && (!n || !_stricmp(n, me)) && h->h_addr_list[0]) { *(DWORD*)h->h_addr_list[0] = htonl(VNET | g_loop); h->h_addr_list[1] = 0; } return h; }
+    if (n && strstr(n, "gamespy")) { WSASetLastError(WSAHOST_NOT_FOUND); return 0; } hostent* h = o_ghbn(n); char me[256]; if (h && st::On() && !gethostname(me, 256) && (!n || !_stricmp(n, me))) { static DWORD v[10]; static char* l[11]; int k = 0; v[k++] = htonl(st::g_selfIp); if (st::g_mode == 1) for (char** q = h->h_addr_list; *q && k < 10; q++) v[k++] = *(DWORD*)*q; for (int i = 0; i < k; i++) l[i] = (char*)&v[i]; l[k] = 0; h->h_addr_list = l; return h; } if (g_loop && h && !gethostname(me, 256) && (!n || !_stricmp(n, me)) && h->h_addr_list[0]) { *(DWORD*)h->h_addr_list[0] = htonl(VNET | g_loop); h->h_addr_list[1] = 0; } return h; }
 // ---- waakhond: logt waar de threads staan zolang er geen beeld komt
 #include <tlhelp32.h>
 volatile LONG g_frames;
@@ -331,15 +338,16 @@ static DWORD WINAPI Watch(void*) {
 #define H(d, n, o, h, s) *(void**)&s = Iat(d, n, o, h)
 static LONG WINAPI Crash(EXCEPTION_POINTERS* e) {
     DWORD c = e->ExceptionRecord->ExceptionCode; CONTEXT* x = e->ContextRecord;
-    if (c == 0xC0000005 || c == 0xC000001D || c == 0xC0000094) L("EXCEPTIE %08lX op %p", c, e->ExceptionRecord->ExceptionAddress);
+    if (c == 0xC0000005 || c == 0xC000001D || c == 0xC0000094) { HMODULE h = 0; char m[MAX_PATH] = "?"; GetModuleHandleExA(6, (LPCSTR)x->Eip, &h); if (h) GetModuleFileNameA(h, m, MAX_PATH); char* b = strrchr(m, 92); L("EXCEPTIE %08lX op %p (%s+%lX) esp=%08lX, adres %08lX", c, e->ExceptionRecord->ExceptionAddress, b ? b + 1 : m, x->Eip - (DWORD)h, x->Esp, e->ExceptionRecord->ExceptionInformation[1]); Trace("  door"); }
     return EXCEPTION_CONTINUE_SEARCH;
 }
-BOOL WINAPI DllMain(HINSTANCE, DWORD r, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE me, DWORD r, LPVOID) {
     if (r != DLL_PROCESS_ATTACH) return TRUE;
     InitializeCriticalSection(&g_cs); g_t0 = GetTickCount();
     GetCurrentDirectoryA(MAX_PATH, g_dir); char p[MAX_PATH]; sprintf_s(p, "%s\\spike.log", g_dir);
     g_log = _fsopen(p, "w", 0x20); L("start %s", GetCommandLineA());
     AddVectoredExceptionHandler(1, Crash); { char v[8]; if (GetEnvironmentVariableA("FO2_LOOP", v, 8)) g_loop = atoi(v); L("FO2_LOOP=%d", g_loop); }
+    { char m[MAX_PATH]; GetModuleFileNameA(me, m, MAX_PATH); char* z = strrchr(m, 92); if (z) *z = 0; st::Start(m, g_loop); }
     // FSOUND_SetOutput(-1 = automatisch) kiest altijd waveOut, dat hieronder stil is gemaakt.
     { static const BYTE c[] = {0xB8,1,0,0,0,0xEB,0x0A}; DWORD o; BYTE* a = (BYTE*)0x619E33; if (*a == 0xE8) { VirtualProtect(a, 7, PAGE_EXECUTE_READWRITE, &o); memcpy(a, c, 7); VirtualProtect(a, 7, o, &o); } else L("onbekende exe"); }
     // Introfilms overslaan (0x4C8520 speelt er een af, een argument).
