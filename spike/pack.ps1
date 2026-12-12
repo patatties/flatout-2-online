@@ -8,7 +8,7 @@ public static class Fo2Pack {
   static ulong Fnv(byte[] b){ ulong h=14695981039346656037UL; unchecked { foreach(byte x in b) h=(h^x)*1099511628211UL; } return h; }
   public static void Make(string stub,string[] big,string[] small,string o){
     string t=o+".new"; using(var f=new FileStream(t,FileMode.Create,FileAccess.Write,FileShare.None,1<<20)){
-      byte[] s=File.ReadAllBytes(stub); const int head=4<<20; if(s.Length>head) throw new Exception("starter te groot"); f.Write(s,0,s.Length); f.Write(new byte[head-s.Length],0,head-s.Length);
+      byte[] s=File.ReadAllBytes(stub); const int head=4<<20; if(s.Length>2<<20) throw new Exception("starter te groot"); f.Write(s,0,s.Length); f.Write(new byte[head-s.Length],0,head-s.Length);
       var tab=new MemoryStream(); var w=new BinaryWriter(tab); int n=0;
       foreach(bool ex in new[]{false,true}) foreach(string p in ex?small:big){
         byte[] nm=new byte[48]; byte[] q=Encoding.ASCII.GetBytes(Path.GetFileName(p)); if(q.Length>47) throw new Exception("naam te lang"); Array.Copy(q,nm,q.Length);

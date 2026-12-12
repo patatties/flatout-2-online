@@ -90,8 +90,20 @@ Niet getest: de speelstand zelf (beeld, geluid, echte bediening), een pc zonder 
 - Multiplayer geeft van zichzelf al 40 auto's en alle banen vrij, ook als ze in de carriere op slot zitten. Alleen de vijf stuntauto's ontbraken buiten de stunts. Met de optie aan zijn alle 45 auto's kiesbaar. De lobby zette een stuntauto daarna weer terug; ook dat is aangepast, ook voor medespelers die de optie uit hebben ("same as host").
 - De losse levels "Test" en "Garage Test Track" zijn geen racebanen en staan er bewust niet bij.
 
+## Automatisch bijwerken (`spike/update.h`)
+
+- Elke start vraagt `https://github.com/patatties/flatout2-online/releases/latest/download/FlatOut2Online-update.txt` op (hooguit enkele seconden wachten). Daarin staan de versie en de SHA-256 van `FlatOut2Online-update.bin`. Alleen een hogere versie wordt opgehaald.
+- De `.bin` bevat de starter zonder spelicoon en `hook.dll`, samen ongeveer 0,4 MB. Geen spelbestanden. Het icoon neemt de update over uit de bestaande `.exe`.
+- Een draaiende `.exe` kan zichzelf niet overschrijven. De nieuwe starter draait daarom even vanuit `My Games\FlatOut 2\bin\starter.exe`, schrijft `hook.dll` in een vrije reserveplek (op 2 MB of 3 MB in de `.exe`) en daarna pas de starter. Een starter gebruikt alleen de plek met zijn eigen versie, dus een update die afbreekt voor de starter aan de beurt is, laat de oude versie werken. Valt de stroom uit tijdens het schrijven van de starter zelf (een fractie van een seconde), dan moet de `.exe` opnieuw gekopieerd worden.
+- Mislukt het (geen internet, bestand in gebruik of alleen-lezen, kapotte download), dan start de oude versie. Logboek: `update.log`. Uitzetten: `[Update] Auto=0` in `FlatOut2Online.ini`.
+- `--update-only`: bijwerken zonder te starten en zonder vensters. Code 0 = actueel, of de update is gecontroleerd en wordt geschreven; 1 = mislukt; 2 = uitgezet. Het schrijven gebeurt net na het afsluiten; de uitslag daarvan staat in `update.log`. `version.txt` bevat de geinstalleerde versie. Al deze bestanden staan in `My Games\FlatOut 2`.
+- `steam_api.dll` en `d3dx9_30.dll` zitten niet in de update.
+- Getest met een lokale webserver (`FO2_UPDATE_URL`, werkt alleen samen met `FO2_TEST`): geen release, gelukt, twee updates na elkaar, kapotte download, bestand in gebruik, kapotte reserveplek, geen server, uitgezet. Niet getest: een echte release, en bijwerken op een netwerkschijf.
+
+Release maken (door de release-agent): versie in `version.h` ophogen, `build.cmd`, daarna `release.ps1 -Bin <bin> -Out <map>`. Maak een gewone release (geen prerelease) met tag `vX.Y.Z` en precies de twee bestanden uit `<map>`.
+
 ## Volgende stappen
 
 1. Speelstand door Peter laten proberen.
 2. Race tussen twee Steam-accounts op twee pc's.
-3. Automatisch bijwerken van de `.exe`, daarna de rest van `docs/PLAN.md`.
+3. Eerste release via de release-agent, zodat het bijwerken echt werkt. Daarna de rest van `docs/PLAN.md`.

@@ -1,2 +1,2 @@
 #pragma once
-#define FO2_VERSION "0.1.1"
+#define FO2_VERSION "0.1.2"
