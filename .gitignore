@@ -1,0 +1,12 @@
+# Nooit spelbestanden of bouwresultaten in deze publieke repo
+*.bfs
+*.exe
+*.dll
+*.bin
+*.obj
+*.lib
+*.exp
+*.bmp
+*.sav
+*.log
+Savegame/
