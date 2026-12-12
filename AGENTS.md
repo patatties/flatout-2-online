@@ -14,12 +14,14 @@ Hieronder staan de programmeerregels van Peter. Ze gelden voor de coördinator e
 
 ## Issues en verzoeken
 
-- **gamesdev-tracker:** monitor de issues in de repo `patatties/gamesdev-tracker` en pak op wat voor dit project relevant is.
-- **TwoFly** is de centrale launcher. Verzoeken die TwoFly bij dit project indient, moeten worden verwerkt.
+- **gamesdev-tracker:** monitor **ieder uur** de issues in de repo `patatties/gamesdev-tracker` en pak op wat voor dit project relevant is.
+- **TwoFly** is de centrale launcher. Verzoeken die TwoFly bij dit project indient, moeten worden verwerkt. TwoFly kijkt zelf ook naar de gamesdev-tracker.
 
 ## Testen
 
 - Testruns waar Peter niet bij betrokken is, draaien zelfstandig op de achtergrond: **zonder geluid** en **zonder muis of toetsenbord te grabben**. Peter moet ongestoord kunnen doorwerken op de ontwikkelserver.
+- **Altijd in een venster** (windowed) en op de achtergrond, nooit schermvullend.
+- Vang in testruns nooit het echte toetsenbord of de echte muis van het ontwikkelstation af. Geef testinvoer rechtstreeks aan het spel door.
 
 ## Eisen aan mods en builds
 
@@ -28,6 +30,10 @@ Hieronder staan de programmeerregels van Peter. Ze gelden voor de coördinator e
 - **Eén executable:** games waar we aan werken, packen we voor privédoeleinden samen in één `.exe`, zodat ze makkelijk mee te nemen zijn. Ook die `.exe` houdt zichzelf actueel: bij een nieuwe release werkt hij het bestaande bestand ter plekke bij.
 - **Te groot voor één `.exe`?** Maak dan een `.exe` en een `.bin`, waarbij de `.bin` de overige onderdelen bevat.
 - **Stateless exe's:** games die naar één `.exe` worden gerepackt zijn stateless. Game-instellingen en andere stateful informatie worden opgeslagen in de gebruikersprofielmap, onder `Documenten\My Games\`.
+
+## Beeld
+
+- **Moderne resoluties en framerates:** moderniseer games zodat ze goed omgaan met moderne resoluties (ook breedbeeld) en hoge framerates.
 
 ## Online spelen
 

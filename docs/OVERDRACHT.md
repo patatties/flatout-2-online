@@ -72,4 +72,4 @@ Let op bij de testscripts: na ongeveer 15 s op het titelscherm raakt de eerste t
 ## Volgende stappen
 
 1. Race tussen twee Steam-accounts op twee pc's.
-2. Daarna de stappen 2 t/m 7 van `docs/PLAN.md`. Van stap 2 bestaat de basis al: Steam-spellen komen in de gewone LAN-lijst.
+2. Daarna de stappen 2 t/m 8 van `docs/PLAN.md`. Van stap 2 bestaat de basis al: Steam-spellen komen in de gewone LAN-lijst.

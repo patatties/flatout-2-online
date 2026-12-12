@@ -22,9 +22,10 @@ Automatisch bijwerken zonder GitHub-login vereist publieke releases. De repo bev
 1. **Net-spike.** Eigen DLL haakt in op de Winsock-aanroepen. LAN blijft direct; voor Steam krijgt elke speler een virtueel adres en gaan de pakketten via Steam Networking (Spacewar, AppID 480). Doel: twee spelers in een race. Dit is het grootste risico, dus dit komt eerst.
 2. **Lobby-browser.** Steam-lobby's verschijnen in de bestaande multiplayerlijst van het spel, zodat het menu origineel blijft. Lobby's krijgen een kenmerk `game=flatout2-online`, omdat AppID 480 gedeeld wordt.
 3. **Menu.** Klein versienummer in het hoofdmenu.
-4. **Stateless.** Saves, instellingen en logs naar `Documenten\My Games\FlatOut 2\`.
-5. **Verpakking en update.** Vanwege de omvang een `.exe` plus `.bin`. De update haalt alleen ons mod-deel op, controleert de hash en vervangt het in-place, met terugval op de oude versie.
-6. **TwoFly.** `--update-only` (exitcodes 0/1/2), `-host lan|steam`, `-who all|friends|private`, `-name`, `-join lan:<ip>|steam:<id>`, volgens de afspraken in gamesdev-tracker.
-7. **Release** via de aparte release-subagent.
+4. **Beeld.** Moderne resoluties en breedbeeld, met goede beeldhoek, HUD en menu's, en hoge framerates. Eerst meten of physics, timers en het netwerkverkeer van de framerate afhangen, ook met twee spelers op verschillende framerates. Aanwijzingen: ZolikaPatch (breedbeeld) en onze eigen metingen.
+5. **Stateless.** Saves, instellingen en logs naar `Documenten\My Games\FlatOut 2\`.
+6. **Verpakking en update.** Vanwege de omvang een `.exe` plus `.bin`. De update haalt alleen ons mod-deel op, controleert de hash en vervangt het in-place, met terugval op de oude versie.
+7. **TwoFly.** `--update-only` (exitcodes 0/1/2), `-host lan|steam`, `-who all|friends|private`, `-name`, `-join lan:<ip>|steam:<id>`, volgens de afspraken in gamesdev-tracker.
+8. **Release** via de aparte release-subagent.
 
-Testen gebeurt met twee instanties op de achtergrond, zonder geluid en zonder invoer over te nemen. Spelen via Steam tussen twee pc's vraagt een tweede Steam-account.
+Testen gebeurt met twee instanties in een venster op de achtergrond, zonder geluid en zonder invoer over te nemen. Spelen via Steam tussen twee pc's vraagt een tweede Steam-account.
