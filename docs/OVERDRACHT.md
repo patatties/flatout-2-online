@@ -81,6 +81,15 @@ Let op bij de testscripts: na ongeveer 15 s op het titelscherm raakt de eerste t
 
 Niet getest: de speelstand zelf (beeld, geluid, echte bediening), een pc zonder eerdere installatie, en terug naar het menu na een race.
 
+## Menuscripts en "Unlock everything" (`spike/lua.h`)
+
+- De menu's zijn Lua 5.1-scripts uit de `.bfs`-bestanden. Ze komen allemaal langs `lua_load` (`0x5B53B0`). De hook leest een script daar in zijn geheel en kan het aanpassen. `FO2_DUMPLUA=1` schrijft alle scripts naar `<map>\lua\NNNN.lua`; de namen staan in het logboek. Die scripts zijn van het spel en horen niet in de repo.
+- Een script praat met de hook via `loadstring("", "=fo2 <bericht>")`.
+- De optie staat in Options, Game options, en wordt bewaard als `[Game] UnlockEverything` in `FlatOut2Online.ini` in de map van het spel onder My Games. Standaard uit.
+- Aan: `IsCarLocked`, `IsLevelLocked`, `IsClassLocked`, `IsSubClassLocked`, `IsCupLocked` en `IsEventLocked` antwoorden overal "niet op slot", dus ook in de carriere. De sloten in de save blijven staan. Wat je met de optie aan koopt of wint, wordt wel gewoon bewaard.
+- Multiplayer geeft van zichzelf al 40 auto's en alle banen vrij, ook als ze in de carriere op slot zitten. Alleen de vijf stuntauto's ontbraken buiten de stunts. Met de optie aan zijn alle 45 auto's kiesbaar. De lobby zette een stuntauto daarna weer terug; ook dat is aangepast, ook voor medespelers die de optie uit hebben ("same as host").
+- De losse levels "Test" en "Garage Test Track" zijn geen racebanen en staan er bewust niet bij.
+
 ## Volgende stappen
 
 1. Speelstand door Peter laten proberen.

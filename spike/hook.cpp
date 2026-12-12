@@ -40,6 +40,7 @@ static void* Iat(const char* dll, const char* name, WORD ord, void* repl) {
 }
 #include "vfs.h"
 #include "version.h"
+#include "lua.h"
 static void* Vt(void* obj, int i, void* repl) {
     void** v = *(void***)obj; if (v[i] == repl) return 0;
     DWORD o; VirtualProtect(v + i, 4, PAGE_READWRITE, &o); void* old = v[i]; v[i] = repl; VirtualProtect(v + i, 4, o, &o); return old;
@@ -351,7 +352,7 @@ BOOL WINAPI DllMain(HINSTANCE me, DWORD r, LPVOID) {
     GetCurrentDirectoryA(MAX_PATH, g_dir); char p[MAX_PATH]; g_test = GetEnvironmentVariableA("FO2_TEST", 0, 0) != 0; sprintf_s(p, g_test ? "%s\\spike.log" : "%s\\FlatOut2Online.log", g_dir);
     g_log = _fsopen(p, "w", 0x20); L("start %s", GetCommandLineA());
     AddVectoredExceptionHandler(1, Crash); { char v[8]; if (GetEnvironmentVariableA("FO2_LOOP", v, 8)) g_loop = atoi(v); L("FO2_LOOP=%d", g_loop); }
-    vf::Start();
+    vf::Start(); lu::Start(); lu::StartUnlock();
     { char m[MAX_PATH]; GetModuleFileNameA(me, m, MAX_PATH); char* z = strrchr(m, 92); if (z) *z = 0; st::Start(m, g_loop); }
     { BYTE* a = (BYTE*)0x5A6180; static const BYTE c[] = {0x8B,0x08,0x50,0xFF,0x51,0x44}; DWORD o; if (!memcmp(a, c, 6)) { VirtualProtect(a, 6, PAGE_EXECUTE_READWRITE, &o); a[0] = 0x50; a[1] = 0xE8; *(DWORD*)(a + 2) = (DWORD)g_Present - (DWORD)(a + 6); VirtualProtect(a, 6, o, &o); } else L("Present-plek niet herkend"); }
     if (g_test) {
