@@ -135,6 +135,7 @@ static FARPROC WINAPI h_GPA(HMODULE m, LPCSTR n) { if ((DWORD)n > 0xFFFF && !str
     if (f && HIWORD(n) && !strcmp(n, "MessageBoxA")) return (FARPROC)h_MsgBox;
     if (f && HIWORD(n) && !strcmp(n, "DirectInput8Create")) { *(void**)&o_DI8 = (void*)f; return (FARPROC)h_DI8; } return f;
 }
+#include "wide.h"
 // ---- Direct3D: altijd venster, plus schermafdruk
 static void StGo();
 static HRESULT (WINAPI* o_CreateDevice)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
@@ -169,6 +170,7 @@ static void Shot(IDirect3DDevice9* d);
 // Bediening voor tests: cmd.txt in de spelmap, per regel "key <hex vk>", "down/up <hex vk>" (ingedrukt houden), "text <tekst>", "wait <ms>" of "shot". De toetsen gaan
 // rechtstreeks naar de toetsenbordfunctie van dit spel; Windows en de gebruiker merken er niets van.
 static void Key(int vk, bool up) { if (g_kbd) g_kbd(HC_ACTION, vk, 1 | (MapVirtualKeyA(vk, 0) << 16) | (up ? 0xC0000000 : 0)); }
+static bool g_traceOn;
 static void Script(IDirect3DDevice9* d) {
     static char q[4096]; static DWORD next; static int down; DWORD now = GetTickCount();
     if ((int)(now - next) < 0) return;
@@ -187,11 +189,13 @@ static void Script(IDirect3DDevice9* d) {
     else if (!strncmp(line, "up ", 3)) Key(strtol(line + 3, 0, 16), true);
     else if (!strncmp(line, "wait ", 5)) next = now + atoi(line + 5);
     else if (!strcmp(line, "shot")) Shot(d);
+    else if (!strcmp(line, "trace")) g_traceOn = true;
     else if (!strncmp(line, "dump ", 5)) { char p[MAX_PATH]; sprintf_s(p, "%s\\%s.mem", g_dir, line + 5); FILE* f = _fsopen(p, "wb", 0x20); if (f) { fwrite((void*)0x681000, 1, 0x903000 - 0x681000, f); fclose(f); } }
 }
+#include "trace.h"
 #include "menu.h"
-static void Frame(IDirect3DDevice9* d) { DrawVersion(d); if (!g_test) { InterlockedIncrement(&g_frames); return; }
-    static DWORD last, frames; frames++; InterlockedIncrement(&g_frames); Script(d);
+static void Frame(IDirect3DDevice9* d) { wd::Present(d); DrawVersion(d); if (!g_test) { InterlockedIncrement(&g_frames); return; }
+    static DWORD last, frames; frames++; InterlockedIncrement(&g_frames); Script(d); if (g_traceOn) { g_traceOn = false; tr::g_on = 1; } tr::Frame(d);
     if (GetTickCount() - last > 30000) { L("frames %lu", frames); frames = 0; last = GetTickCount(); }
     Sleep(5);
 }
@@ -209,7 +213,7 @@ static HRESULT WINAPI h_CreateDevice(IDirect3D9* t, UINT a, D3DDEVTYPE y, HWND w
 static IDirect3D9* (WINAPI* o_D3D)(UINT);
 static IDirect3D9* WINAPI h_D3D(UINT v) {
     IDirect3D9* d = o_D3D(v); L("Direct3DCreate9 %p", d);
-    if (d) { void* q = Vt(d, 16, h_CreateDevice); if (q) *(void**)&o_CreateDevice = q; } return d;
+    if (d) { wd::D3D(d); void* q = Vt(d, 16, h_CreateDevice); if (q) *(void**)&o_CreateDevice = q; } return d;
 }
 // ---- netwerk: alleen loggen
 static const char* A(const sockaddr* s, char* b) {
@@ -352,7 +356,7 @@ BOOL WINAPI DllMain(HINSTANCE me, DWORD r, LPVOID) {
     GetCurrentDirectoryA(MAX_PATH, g_dir); char p[MAX_PATH]; g_test = GetEnvironmentVariableA("FO2_TEST", 0, 0) != 0; sprintf_s(p, g_test ? "%s\\spike.log" : "%s\\FlatOut2Online.log", g_dir);
     g_log = _fsopen(p, "w", 0x20); L("start %s", GetCommandLineA());
     AddVectoredExceptionHandler(1, Crash); { char v[8]; if (GetEnvironmentVariableA("FO2_LOOP", v, 8)) g_loop = atoi(v); L("FO2_LOOP=%d", g_loop); }
-    vf::Start(); lu::Start(); lu::StartUnlock();
+    vf::Start(); lu::Start(); lu::StartUnlock(); wd::Start(); wd::StartWide();
     { char m[MAX_PATH]; GetModuleFileNameA(me, m, MAX_PATH); char* z = strrchr(m, 92); if (z) *z = 0; st::Start(m, g_loop); }
     { BYTE* a = (BYTE*)0x5A6180; static const BYTE c[] = {0x8B,0x08,0x50,0xFF,0x51,0x44}; DWORD o; if (!memcmp(a, c, 6)) { VirtualProtect(a, 6, PAGE_EXECUTE_READWRITE, &o); a[0] = 0x50; a[1] = 0xE8; *(DWORD*)(a + 2) = (DWORD)g_Present - (DWORD)(a + 6); VirtualProtect(a, 6, o, &o); } else L("Present-plek niet herkend"); }
     if (g_test) {

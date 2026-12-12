@@ -102,6 +102,19 @@ Niet getest: de speelstand zelf (beeld, geluid, echte bediening), een pc zonder 
 
 Release maken (door de release-agent): versie in `version.h` ophogen, `build.cmd`, daarna `release.ps1 -Bin <bin> -Out <map>`. Maak een gewone release (geen prerelease) met tag `vX.Y.Z` en precies de twee bestanden uit `<map>`.
 
+## Breedbeeld (`spike/wide.h`, vanaf v0.1.3)
+
+Het spel kent alleen 4:3 en rekte alles uit. Nu wordt niets meer uitgerekt; alles rekent met `g_k` = hoeveel breder dan 4:3 (3440x1440: 1,79). Bij 4:3 of smaller verandert er niets.
+
+- **Resolutie:** standaard die van het bureaublad. Vast instellen in `FlatOut2Online.ini`: `[Display] Width=`, `Height=`. Oude, uitgerekte beeld terug: `[Display] Stretch=1`.
+- **3D:** hoogte blijft, links en rechts komt er beeld bij. Beeldhoek wordt op drie plekken gemaakt: 0x551970, 0x4C9F63 en 0x4CBDFD.
+- **2D:** alles gaat door de verzamelfunctie 0x5AB5D0 (`Quads`) en wordt daar naar het 4:3-midden teruggebracht. Uitzonderingen in de race: vlakken over de volle breedte blijven breed, en wat buiten het 4:3-beeld wacht wordt verborgen. Het baankaartje tekent zichzelf (0x4C7119).
+- **Plek in de wereld:** naampjes boven auto's (0x473D8A), zon (0x596960) en schittering (0x597028) houden hun echte plek, via een merkteken van +100000 op x.
+- **Buiten de race** (menu's, laden, filmpjes): zwarte balken, getekend bij Present.
+- **Fout in het spel zelf:** regelafbreking in meldingen overschreef de eerste letter als het eerste woord te breed was ("OK#START RACE" op 1440 hoog), hersteld op 0x4965B8.
+- **Testen:** `FO2_TEST=1` en `FO2_RES=3440x1440` doet alsof het scherm die stand kent. `trace` in `cmd.txt` (`spike/trace.h`) schrijft alle Direct3D-aanroepen van een beeldje en wie elk 2D-vlak tekent naar `trace.txt`.
+- **Getest:** 3440x1440, 2560x1440 en 1920x1080 (menu's, race alleen, race met twee kopieen). Niet getest: echt volledig scherm op een ultrawide monitor, split-screen, derby en stunts.
+
 ## Volgende stappen
 
 1. Speelstand door Peter laten proberen.
