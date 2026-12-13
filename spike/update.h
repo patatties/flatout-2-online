@@ -10,7 +10,7 @@
 #include "version.h"
 namespace up {
 struct Upd { char magic[8]; DWORD start, hook; };
-static const wchar_t* BASE = L"https://github.com/patatties/flatout2-online/releases/latest/download/";
+static const wchar_t* BASE = L"https://github.com/patatties/flatout-2-online/releases/latest/download/";
 static void Log(const wchar_t* f, ...) {
     wchar_t b[600], l[700]; va_list v; va_start(v, f); _vsnwprintf_s(b, _TRUNCATE, f, v); va_end(v); SYSTEMTIME t; GetLocalTime(&t);
     int n = swprintf_s(l, L"%04d-%02d-%02d %02d:%02d:%02d %s\r\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, b); char u[2000]; n = WideCharToMultiByte(CP_UTF8, 0, l, n, u, sizeof u, 0, 0);
