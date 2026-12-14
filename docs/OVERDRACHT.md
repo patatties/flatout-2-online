@@ -1,6 +1,6 @@
 # Overdracht: stand van de proef
 
-Stand: 12 december 2026. Lees eerst `CLAUDE.md` (verwijst naar `W:\GamesDev\AGENTS.md`), dan `docs/PLAN.md`, dan dit.
+Stand: 12 december 2026. Lees eerst `CLAUDE.md` (verwijst naar `C:\DEV\GamesDev\AGENTS.md`), dan `docs/PLAN.md`, dan dit.
 
 **Kort:** twee kopieen op een pc rijden samen een race, via LAN en via een nagebootste Steam-verbinding. Met echte Steam (Spacewar) start het spel en wordt een lobby gemaakt en teruggevonden. Een race tussen twee Steam-accounts is nog niet getest, en er is nog geen release. Alles zit in een enkele `.exe`; daaruit rijden twee kopieen samen een race.
 
@@ -8,7 +8,7 @@ Stand: 12 december 2026. Lees eerst `CLAUDE.md` (verwijst naar `W:\GamesDev\AGEN
 
 - Bron: de GOG offline installer (`setup_flatout_2_1.0_(26697).exe` plus `-1.bin`), met geldige handtekening van GOG. Origineel niet wijzigen.
 - Uitgepakt met innoextract 1.9 (zip-SHA-256 `6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065`, gecontroleerd): `innoextract --gog --output-dir <werkmap>\gog <installer>`. De installer is niet uitgevoerd.
-- Werkmap: `W:\GamesDev\flatout-2\work` (zie Testen). Oude werkkopieen en de GOG-installer zelf staan in `W:\GamesDev\_oud\flatout-2\`. Schrijf niet in de gelinkte bestanden: dat wijzigt `gog` mee.
+- Werkmap: `C:\DEV\GamesDev\flatout-2\work` (zie Testen). Oude werkkopieen en de GOG-installer zelf staan in `C:\DEV\GamesDev\_oud\flatout-2\`. Schrijf niet in de gelinkte bestanden: dat wijzigt `gog` mee.
 - `FlatOut2.exe`: 2.990.080 bytes, gebouwd 29-09-2006, SHA-256 `612C6C45D6E675B11751FEDB3A11D7674FA381CDA1921EC852073464C3D5BA20`. Dit is de grootte die de mods van gaycoderprincess eisen. Niet ingepakt, vast basisadres 0x400000, dus vaste adressen zijn bruikbaar.
 - Verder `fo2a/b/c.bfs`, `patch1.bfs`, `filesystem`, `patch`.
 
@@ -42,7 +42,7 @@ Geleerd:
 
 ## Testen
 
-Werkmap: `W:\GamesDev\flatout-2\work` met `gog`, `run-a`, `run-b` (hardlinks naar `gog` plus eigen `Savegame` met een profiel) en `bin`. De scripts in `spike/` zijn kopieen van die in de werkmap en gebruiken die vaste paden.
+Werkmap: `C:\DEV\GamesDev\flatout-2\work` met `gog`, `run-a`, `run-b` (hardlinks naar `gog` plus eigen `Savegame` met een profiel) en `bin`. De scripts in `spike/` zijn kopieen van die in de werkmap en gebruiken die vaste paden.
 
 - `start.ps1`: stopt eigen testkopieen en start A en B buiten beeld.
 - `lan.ps1`: A maakt een LAN-spel, B zoekt en doet mee.
@@ -71,13 +71,13 @@ Let op bij de testscripts: na ongeveer 15 s op het titelscherm raakt de eerste t
 
 ## De ene .exe
 
-- Bouwen: `build.cmd <bin> <icoon.ico>`, leg `steam_api.dll` en `d3dx9_30.dll` in `<bin>`, dan `pack.ps1` (staat alleen lokaal in `W:\GamesDev\flatout-2\repack\`, niet op GitHub) `-Game <gog-map> -Bin <bin> -Out "FlatOut 2 Online.exe"`. Het icoon komt uit de GOG-bestanden (`goggame-1207660523.ico`). De uitvoer is prive.
+- Bouwen: `build.cmd <bin> <icoon.ico>`, leg `steam_api.dll` en `d3dx9_30.dll` in `<bin>`, dan `pack.ps1` (staat alleen lokaal in `C:\DEV\GamesDev\flatout-2\repack\`, niet op GitHub) `-Game <gog-map> -Bin <bin> -Out "FlatOut 2 Online.exe"`. Het icoon komt uit de GOG-bestanden (`goggame-1207660523.ico`). De uitvoer is prive.
 - Indeling (`pack.h`): starter in de eerste 4 MB (ruimte voor latere updates), daarna de spelbestanden, de kleine programmadelen, de tabel en een voet. Boven 4 GB weigert `pack.ps1`.
 - De grote `.bfs`-bestanden worden nooit uitgepakt. `vfs.h` laat het spel ze rechtstreeks uit de `.exe` lezen. Het spel controleert eerst met `FindFirstFile` of een bestand bestaat; ook dat wordt afgevangen.
 - Uitgepakt naar `Documenten\My Games\FlatOut 2\bin` (ongeveer 6 MB): `FlatOut2.exe`, `hook.dll`, `steam_api.dll`, `d3dx9_30.dll`. Saves en instellingen staan in `...\Savegame`, het logboek is `FlatOut2Online.log`. `FO2_HOME` kiest een andere map.
 - Zonder `FO2_TEST` draait de speelstand: gewoon beeld, geluid en bediening, met Steam aan. Met `FO2_TEST=1` is het stil, buiten beeld en zonder echte invoer.
 - Versie: `version.h`, getekend door `menu.h`. Het nummer verdwijnt tijdens een race (`[0x8E8424]` is dan niet 0).
-- Test: `one.ps1` in `W:\GamesDev\flatout-2\repack\` (twee kopieen uit de ene `.exe`, race via nep-Steam).
+- Test: `one.ps1` in `C:\DEV\GamesDev\flatout-2\repack\` (twee kopieen uit de ene `.exe`, race via nep-Steam).
 
 Niet getest: de speelstand zelf (beeld, geluid, echte bediening), een pc zonder eerdere installatie, en terug naar het menu na een race.
 

@@ -150,7 +150,7 @@ static bool Patch(const char* name, std::string& s) {
     if (!_stricmp(name, "@data/scripts/MultiplayerOptiMatchResults.bed") && g_join) {
         // Zoeken tot het doel antwoordt (de hook stuurt de zoekvraag alleen naar het doel), dan meteen meedoen. Lukt het niet: gewoon dit scherm.
         bool ok = Ins(s, "if SessionList:GetNumSessions()==0 then", "if SessionList:GetNumSessions()==0 and fo2_retry() then State=\"SEARCHING\" SessionList:Refresh() ShowThinkingWindow(true)\n\t\telse", true);
-        size_t d = s.find("State=\"DISPLAYING\"\n\t\t\twm.GetWindow(\"sessionlist\"):SetNumRows"); size_t r = d == std::string::npos ? d : s.find("RefreshGameInfo()", d);
+        size_t d = s.find("wm.GetWindow(\"sessionlist\"):SetNumRows(SessionList:GetNumSessions())"); size_t r = d == std::string::npos ? d : s.find("RefreshGameInfo()", d);
         if (r == std::string::npos) { L("twofly: zoeklijst niet herkend"); return false; }
         s.insert(r + 17, "\n\t\t\tif fo2_autojoin then fo2_autojoin=nil fo2msg('twofly: spel gevonden, meedoen') JoinSelectedSession() end");
         Ins(s, "Network:DeleteSession()", "fo2msg('twofly: meedoen mislukt (spel vol, weg of verkeerd wachtwoord)') ", true);

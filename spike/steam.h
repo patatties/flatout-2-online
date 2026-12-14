@@ -121,7 +121,7 @@ static void Meta(bool all) {
     std::string m[7]; EnterCriticalSection(&tf::g_mk); for (int i = 0; i < 7; i++) m[i] = tf::g_meta[i]; LeaveCriticalSection(&tf::g_mk);
     std::string val[10] = {!tf::g_name.empty() ? tf::g_name : !m[6].empty() ? m[6] : "FlatOut 2", FO2_VERSION, m[0], m[1], m[2], m[3], m[4], m[5], tf::g_pw && tf::g_host ? "1" : "0", racing ? "racing" : "open"};
     std::string f; for (int i = 0; i < 10; i++) { if (all || val[i] != g_set[i]) { g_set[i] = val[i]; if (g_mode == 1 && g_lobby) SetData(mm, g_lobby, KEYS[i], val[i].c_str()); } f += std::string(KEYS[i]) + "=" + val[i] + "\n"; }
-    L("steam: lobbygegevens %s", f.c_str()); for (char& c : f) if (c == '\n') c = ' ';
+    for (char& c : f) if (c == '\n') c = ' '; L("steam: lobbygegevens %s", f.c_str());
     if (g_mode == 2) { char p[MAX_PATH]; sprintf_s(p, "%s\\lobby.txt", g_dir); FILE* o = _fsopen(p, "w", 0x20); if (o) { fprintf(o, "game=%s\nproto=1\nowner=%llu\ntype=%d\n", TAG, g_self, g_lobbyType); for (int i = 0; i < 10; i++) fprintf(o, "%s=%s\n", KEYS[i], g_set[i].c_str()); fclose(o); } }
 }
 static u64 g_joinOwner; static DWORD g_joinAsk;

@@ -2,10 +2,22 @@
   "id": "flatout-2",
   "title": "FlatOut 2",
   "type": "mod",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "requires_vanilla": { "files": ["FlatOut2.exe"], "sha256": { "FlatOut2.exe": "612C6C45D6E675B11751FEDB3A11D7674FA381CDA1921EC852073464C3D5BA20" } },
   "entry": "FlatOut 2 Online.exe",
-  "update": { "provider": "github-releases", "repo": "patatties/flatout-2-online" },
+  "update": { "provider": "github-releases", "repo": "patatties/flatout-2-online", "update_only_arg": "--update-only" },
   "save_dir": "%DOCUMENTS%\\My Games\\FlatOut 2",
-  "multiplayer": { "lan": true, "steam": true, "steam_app_id": 480 }
+  "log": "%DOCUMENTS%\\My Games\\FlatOut 2\\FlatOut2Online.log",
+  "version_file": "%DOCUMENTS%\\My Games\\FlatOut 2\\version.txt",
+  "multiplayer": {
+    "lan": true, "steam": true, "steam_app_id": 480,
+    "lobby_filter": { "game": "flatout2-online", "proto": "1" },
+    "host_args": {
+      "lan": "-host lan",
+      "steam": "-host steam -who {all|friends|private}",
+      "options": "-name {name} -password {password} -mode {race|derby|stunt} -track {track} -cars {any|derby|race|street} -laps {n} -max {2-8}"
+    },
+    "join_args": { "lan": "-join lan:{ip} -password {password}", "steam": "-join steam:{lobby_id} -password {password}" },
+    "unlock_arg": "-unlock {1|0}"
+  }
 }
