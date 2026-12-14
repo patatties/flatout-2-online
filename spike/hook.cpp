@@ -40,6 +40,7 @@ static void* Iat(const char* dll, const char* name, WORD ord, void* repl) {
 }
 #include "vfs.h"
 #include "version.h"
+#include "twofly.h"
 #include "lua.h"
 static void* Vt(void* obj, int i, void* repl) {
     void** v = *(void***)obj; if (v[i] == repl) return 0;
@@ -244,17 +245,36 @@ static SOCKET (WINAPI* o_socket)(int, int, int);
 static SOCKET WINAPI h_socket(int a, int t, int p) { SOCKET s = o_socket(a, t, p); L("socket type=%d proto=%d -> %u", t, p, (unsigned)s); return s; }
 static int (WINAPI* o_sso)(SOCKET, int, int, const char*, int);
 static int WINAPI h_sso(SOCKET s, int l, int o, const char* v, int n) { int r = o_sso(s, l, o, v, n); L("setsockopt s=%u %x/%x=%d -> %d", (unsigned)s, l, o, n >= 4 ? *(int*)v : 0, r); return r; }
+// ---- TwoFly: -join lan:<ip> stuurt de zoekvraag alleen naar het doel; -password: de meedoener stuurt een bewijs (FO2AUTH1 + hash) mee,
+// de host laat pakketten van adressen zonder geldig bewijs niet door (het spel krijgt ze onleesbaar en negeert ze).
 static int (WINAPI* o_sendto)(SOCKET, const char*, int, int, const sockaddr*, int);
-static int WINAPI h_sendto(SOCKET s, const char* d, int n, int f, const sockaddr* a, int l) { char b[32]; if (st::g_mode && a && ((const sockaddr_in*)a)->sin_addr.s_addr == INADDR_BROADCAST) { if (st::Search(s, ntohs(((const sockaddr_in*)a)->sin_port), d, n) || st::g_mode == 2) return n; } if (Bcast(a)) { Dump("broadcast", s, A(a, b), d, n); for (int i = 2; i <= 5; i++) if (i != g_loop) { sockaddr_in z = Loop(a, i); o_sendto(s, d, n, f, (sockaddr*)&z, sizeof z); } return n; } sockaddr_in y; int r = o_sendto(s, d, n, f, ToWire(a, y), l); int e = WSAGetLastError(); Dump("sendto", s, A(a, b), d, n); if (r < 0) L("  fout %d", e); WSASetLastError(e); return r; }
+static bool JoinTo(const sockaddr* a, sockaddr_in& z) { if (tf::g_join != 1 || !a || ((const sockaddr_in*)a)->sin_addr.s_addr != INADDR_BROADCAST) return false; z = *(const sockaddr_in*)a; z.sin_addr.s_addr = htonl(tf::g_joinIp); return true; }
+static void PwOut(SOCKET s, const sockaddr* w) {
+    if (!tf::g_pw || tf::g_host || !w) return; static struct { DWORD ip; WORD port; DWORD t; } seen[32]; static int k; const sockaddr_in* i = (const sockaddr_in*)w; DWORD now = GetTickCount(); int f = -1;
+    for (int j = 0; j < 32; j++) if (seen[j].ip == i->sin_addr.s_addr && seen[j].port == i->sin_port) f = j;
+    if (f >= 0 && now - seen[f].t < 1000) return; if (f < 0) f = k++ % 32; seen[f] = {i->sin_addr.s_addr, i->sin_port, now};
+    char p[16]; memcpy(p, "FO2AUTH1", 8); memcpy(p + 8, &tf::g_pwHash, 8); o_sendto(s, p, 16, 0, w, sizeof(sockaddr_in));
+}
+static void PwIn(char* d, int n, const sockaddr* a) {
+    if (!tf::g_pw || !tf::g_host || !a || n <= 0) return; static DWORD ok[64], bad[64]; static int nok, nbad; DWORD ip = ntohl(((const sockaddr_in*)a)->sin_addr.s_addr);
+    if (n == 16 && !memcmp(d, "FO2AUTH1", 8)) { bool good = !memcmp(d + 8, &tf::g_pwHash, 8); bool known = false; for (int i = 0; i < nok; i++) known |= ok[i] == ip;
+        if (good && !known && nok < 64) { ok[nok++] = ip; L("twofly: juist wachtwoord van %lu.%lu.%lu.%lu", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255); }
+        if (!good) L("twofly: verkeerd wachtwoord van %lu.%lu.%lu.%lu", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255); memset(d, 0, n); return; }
+    if (ip >> 24 == 127 || ip == (0x0A4D0000u | g_loop) || ip == st::g_selfIp || ip == (st::VNETS | 0xFF01)) return; // wijzelf en de eigen peiling
+    for (int i = 0; i < nok; i++) if (ok[i] == ip) return;
+    bool told = false; for (int i = 0; i < nbad; i++) told |= bad[i] == ip; if (!told && nbad < 64) { bad[nbad++] = ip; L("twofly: pakket zonder wachtwoord van %lu.%lu.%lu.%lu geweigerd", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255); }
+    memset(d, 0, n);
+}
+static int WINAPI h_sendto(SOCKET s, const char* d, int n, int f, const sockaddr* a, int l) { char b[32]; sockaddr_in jz; if (JoinTo(a, jz)) a = (const sockaddr*)&jz; if (st::g_mode && a && ((const sockaddr_in*)a)->sin_addr.s_addr == INADDR_BROADCAST) { if (st::Search(s, ntohs(((const sockaddr_in*)a)->sin_port), d, n) || st::g_mode == 2) return n; } if (Bcast(a)) { Dump("broadcast", s, A(a, b), d, n); for (int i = 2; i <= 5; i++) if (i != g_loop) { sockaddr_in z = Loop(a, i); PwOut(s, (sockaddr*)&z); o_sendto(s, d, n, f, (sockaddr*)&z, sizeof z); } return n; } sockaddr_in y; const sockaddr* wa = ToWire(a, y); PwOut(s, wa); int r = o_sendto(s, d, n, f, wa, l); int e = WSAGetLastError(); Dump("sendto", s, A(a, b), d, n); if (r < 0) L("  fout %d", e); WSASetLastError(e); return r; }
 static int (WINAPI* o_recvfrom)(SOCKET, char*, int, int, sockaddr*, int*);
-static int WINAPI h_recvfrom(SOCKET s, char* d, int n, int f, sockaddr* a, int* l) { char b[32]; int r = o_recvfrom(s, d, n, f, a, l); int e = WSAGetLastError(); if (r >= 0) ToGame(a); if (r >= 0) Dump("recvfrom", s, A(a, b), d, r); WSASetLastError(e); return r; }
+static int WINAPI h_recvfrom(SOCKET s, char* d, int n, int f, sockaddr* a, int* l) { char b[32]; int r = o_recvfrom(s, d, n, f, a, l); int e = WSAGetLastError(); if (r >= 0) { ToGame(a); PwIn(d, r, a); } if (r >= 0) Dump("recvfrom", s, A(a, b), d, r); WSASetLastError(e); return r; }
 static int (WINAPI* o_WSASendTo)(SOCKET, LPWSABUF, DWORD, LPDWORD, DWORD, const sockaddr*, int, LPWSAOVERLAPPED, LPWSAOVERLAPPED_COMPLETION_ROUTINE);
-static int WINAPI h_WSASendTo(SOCKET s, LPWSABUF w, DWORD c, LPDWORD n, DWORD f, const sockaddr* a, int l, LPWSAOVERLAPPED o, LPWSAOVERLAPPED_COMPLETION_ROUTINE r) { char b[32]; Dump("WSASendTo", s, A(a, b), w->buf, w->len); sockaddr_in z; bool drop = st::g_mode && a && ((const sockaddr_in*)a)->sin_addr.s_addr == INADDR_BROADCAST && (st::Search(s, ntohs(((const sockaddr_in*)a)->sin_port), w->buf, w->len) || st::g_mode == 2); if (drop) { z = *(const sockaddr_in*)a; z.sin_port = htons((WORD)(24900 + g_loop)); z.sin_addr.s_addr = htonl(st::ProbeAddr()); a = (sockaddr*)&z; } else if (Bcast(a)) { int x = g_loop == 2 ? 3 : 2; for (int i = 2; i <= 5; i++) if (i != g_loop && i != x) { z = Loop(a, i); o_sendto(s, w->buf, w->len, f, (sockaddr*)&z, sizeof z); } z = Loop(a, x); a = (sockaddr*)&z; } else a = ToWire(a, z); return o_WSASendTo(s, w, c, n, f, a, l, o, r); }
+static int WINAPI h_WSASendTo(SOCKET s, LPWSABUF w, DWORD c, LPDWORD n, DWORD f, const sockaddr* a, int l, LPWSAOVERLAPPED o, LPWSAOVERLAPPED_COMPLETION_ROUTINE r) { char b[32]; sockaddr_in jz; if (JoinTo(a, jz)) a = (const sockaddr*)&jz; Dump("WSASendTo", s, A(a, b), w->buf, w->len); sockaddr_in z; bool drop = st::g_mode && a && ((const sockaddr_in*)a)->sin_addr.s_addr == INADDR_BROADCAST && (st::Search(s, ntohs(((const sockaddr_in*)a)->sin_port), w->buf, w->len) || st::g_mode == 2); if (drop) { z = *(const sockaddr_in*)a; z.sin_port = htons((WORD)(24900 + g_loop)); z.sin_addr.s_addr = htonl(st::ProbeAddr()); a = (sockaddr*)&z; } else if (Bcast(a)) { int x = g_loop == 2 ? 3 : 2; for (int i = 2; i <= 5; i++) if (i != g_loop && i != x) { z = Loop(a, i); PwOut(s, (sockaddr*)&z); o_sendto(s, w->buf, w->len, f, (sockaddr*)&z, sizeof z); } z = Loop(a, x); a = (sockaddr*)&z; } else a = ToWire(a, z); if (!drop) PwOut(s, a); return o_WSASendTo(s, w, c, n, f, a, l, o, r); }
 static struct { LPWSAOVERLAPPED o; char* b; sockaddr* a; } g_ov[16]; // lopende ontvangsten, om de inhoud te loggen
 static BOOL (WINAPI* o_GOR)(SOCKET, LPWSAOVERLAPPED, LPDWORD, BOOL, LPDWORD);
-static BOOL WINAPI h_GOR(SOCKET s, LPWSAOVERLAPPED o, LPDWORD n, BOOL w, LPDWORD f) { BOOL r = o_GOR(s, o, n, w, f); int e = WSAGetLastError(); if (r) for (int i = 0; i < 16; i++) if (g_ov[i].o == o) { char b[32]; ToGame(g_ov[i].a); Dump("ontvangen", s, A(g_ov[i].a, b), g_ov[i].b, *n); } WSASetLastError(e); return r; }
+static BOOL WINAPI h_GOR(SOCKET s, LPWSAOVERLAPPED o, LPDWORD n, BOOL w, LPDWORD f) { BOOL r = o_GOR(s, o, n, w, f); int e = WSAGetLastError(); if (r) for (int i = 0; i < 16; i++) if (g_ov[i].o == o) { char b[32]; ToGame(g_ov[i].a); PwIn(g_ov[i].b, *n, g_ov[i].a); Dump("ontvangen", s, A(g_ov[i].a, b), g_ov[i].b, *n); } WSASetLastError(e); return r; }
 static int (WINAPI* o_WSARecvFrom)(SOCKET, LPWSABUF, DWORD, LPDWORD, LPDWORD, sockaddr*, LPINT, LPWSAOVERLAPPED, LPWSAOVERLAPPED_COMPLETION_ROUTINE);
-static int WINAPI h_WSARecvFrom(SOCKET s, LPWSABUF w, DWORD c, LPDWORD n, LPDWORD f, sockaddr* a, LPINT l, LPWSAOVERLAPPED o, LPWSAOVERLAPPED_COMPLETION_ROUTINE r) { for (int i = 0; i < 16; i++) if (!g_ov[i].o || g_ov[i].o == o) { g_ov[i].o = o; g_ov[i].b = w->buf; g_ov[i].a = a; break; } int q = o_WSARecvFrom(s, w, c, n, f, a, l, o, r); if (!q) { ToGame(a); char b[32]; Dump("ontvangen*", s, A(a, b), w->buf, n ? *n : 0); } return q; }
+static int WINAPI h_WSARecvFrom(SOCKET s, LPWSABUF w, DWORD c, LPDWORD n, LPDWORD f, sockaddr* a, LPINT l, LPWSAOVERLAPPED o, LPWSAOVERLAPPED_COMPLETION_ROUTINE r) { for (int i = 0; i < 16; i++) if (!g_ov[i].o || g_ov[i].o == o) { g_ov[i].o = o; g_ov[i].b = w->buf; g_ov[i].a = a; break; } int q = o_WSARecvFrom(s, w, c, n, f, a, l, o, r); if (!q) { ToGame(a); if (n) PwIn(w->buf, *n, a); char b[32]; Dump("ontvangen*", s, A(a, b), w->buf, n ? *n : 0); } return q; }
 static int (WINAPI* o_connect)(SOCKET, const sockaddr*, int);
 static int WINAPI h_connect(SOCKET s, const sockaddr* a, int n) { char b[32]; L("connect s=%u %s", (unsigned)s, A(a, b)); return o_connect(s, a, n); }
 static hostent* (WINAPI* o_ghbn)(const char*);
@@ -354,7 +374,7 @@ BOOL WINAPI DllMain(HINSTANCE me, DWORD r, LPVOID) {
     if (r != DLL_PROCESS_ATTACH) return TRUE;
     InitializeCriticalSection(&g_cs); g_t0 = GetTickCount();
     GetCurrentDirectoryA(MAX_PATH, g_dir); char p[MAX_PATH]; g_test = GetEnvironmentVariableA("FO2_TEST", 0, 0) != 0; sprintf_s(p, g_test ? "%s\\spike.log" : "%s\\FlatOut2Online.log", g_dir);
-    g_log = _fsopen(p, "w", 0x20); L("start %s", GetCommandLineA());
+    g_log = _fsopen(p, "w", 0x20); tf::Start(); L("start %s", tf::g_cmd); // zonder onze opties: het wachtwoord komt nooit in het logboek
     AddVectoredExceptionHandler(1, Crash); { char v[8]; if (GetEnvironmentVariableA("FO2_LOOP", v, 8)) g_loop = atoi(v); L("FO2_LOOP=%d", g_loop); }
     vf::Start(); lu::Start(); lu::StartUnlock(); wd::Start(); wd::StartWide();
     { char m[MAX_PATH]; GetModuleFileNameA(me, m, MAX_PATH); char* z = strrchr(m, 92); if (z) *z = 0; st::Start(m, g_loop); }

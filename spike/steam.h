@@ -33,7 +33,7 @@ F(bool, CallResult, int, u64, void*, int, int, bool*) F(void*, IfMM, void) F(voi
 F(u64, CreateLobby, void*, int, int) F(void, LeaveLobby, void*, u64) F(bool, SetData, void*, u64, const char*, const char*)
 F(const char*, GetData, void*, u64, const char*) F(u64, ReqList, void*) F(void, FiltStr, void*, const char*, const char*, int)
 F(void, FiltDist, void*, int) F(u64, LobbyAt, void*, int) F(int, Send, void*, const Ident*, const void*, unsigned, int, int)
-F(int, Recv, void*, int, void**, int) F(bool, Accept, void*, const Ident*) F(void, Release, void*)
+F(int, Recv, void*, int, void**, int) F(bool, Accept, void*, const Ident*) F(void, Release, void*) F(bool, ReqData, void*, u64)
 #undef F
 static void *mm, *user, *nm; static int g_pipe;
 static bool Load(const char* dir) {
@@ -48,7 +48,7 @@ static bool Load(const char* dir) {
     for (const char* n : {"SteamAPI_SteamUser_v023", "SteamAPI_SteamUser_v022", "SteamAPI_SteamUser_v021"}) if (!IfUser) *(void**)&IfUser = (void*)GetProcAddress(h, n);
     R(CreateLobby, MM "CreateLobby") R(LeaveLobby, MM "LeaveLobby") R(SetData, MM "SetLobbyData") R(GetData, MM "GetLobbyData") R(ReqList, MM "RequestLobbyList")
     R(FiltStr, MM "AddRequestLobbyListStringFilter") R(FiltDist, MM "AddRequestLobbyListDistanceFilter") R(LobbyAt, MM "GetLobbyByIndex")
-    R(Send, NM "SendMessageToUser") R(Recv, NM "ReceiveMessagesOnChannel") R(Accept, NM "AcceptSessionWithUser") R(Release, "SteamAPI_SteamNetworkingMessage_t_Release")
+    R(ReqData, MM "RequestLobbyData") R(Send, NM "SendMessageToUser") R(Recv, NM "ReceiveMessagesOnChannel") R(Accept, NM "AcceptSessionWithUser") R(Release, "SteamAPI_SteamNetworkingMessage_t_Release")
 #undef R
     if (!ok || !IfUser) return false;
     SetEnvironmentVariableA("SteamAppId", "480"); SetEnvironmentVariableA("SteamGameId", "480");
@@ -93,7 +93,7 @@ static bool Search(SOCKET s, WORD dp, const char* d, int n) {
     bool answer = n > 36 && (BYTE)d[22] == 0x19; if (answer) { g_hostSeen = GetTickCount(); if (!memcmp(d + 28, TOKEN, 8)) return true; }
     sockaddr_in a = {}; int l = sizeof a; getsockname(s, (sockaddr*)&a, &l); if (!answer) InterlockedExchange(&g_wantList, 1);
     EnterCriticalSection(&g_lk); std::vector<u64> h; for (auto& p : g_peers) if (p.host || answer) h.push_back(p.id); LeaveCriticalSection(&g_lk);
-    for (u64 i : h) Out(i, ntohs(a.sin_port), dp, d, n); return false;
+    for (u64 i : h) { if (tf::g_pw && !tf::g_host) { char p[16]; memcpy(p, "FO2AUTH1", 8); memcpy(p + 8, &tf::g_pwHash, 8); Out(i, ntohs(a.sin_port), dp, p, 16); } Out(i, ntohs(a.sin_port), dp, d, n); } return false;
 }
 // ---- host je zelf? We stellen het spel dezelfde zoekvraag als een andere speler; antwoordt het, dan staat er een spel open.
 static SOCKET g_probe = INVALID_SOCKET;
@@ -113,38 +113,54 @@ static DWORD WINAPI FromGame(void*) {
     }
 }
 static u64 g_lobby, g_cCreate, g_cList;
+// ---- lobbygegevens voor TwoFly (naast game, proto en owner). Nep-Steam heeft geen lobby's: daar gaan ze naar het logboek en lobby.txt.
+static bool g_fakeLobby; static std::string g_set[10]; static LONG g_setVer = -1; static int g_racing = -1;
+static const char* const KEYS[10] = {"name", "ver", "map", "mode", "cars", "laps", "players", "max", "pw", "state"};
+static void Meta(bool all) {
+    bool racing = !InMenu(); LONG v = tf::g_metaVer; if (!all && v == g_setVer && racing == (g_racing == 1)) return; g_setVer = v; g_racing = racing;
+    std::string m[7]; EnterCriticalSection(&tf::g_mk); for (int i = 0; i < 7; i++) m[i] = tf::g_meta[i]; LeaveCriticalSection(&tf::g_mk);
+    std::string val[10] = {!tf::g_name.empty() ? tf::g_name : !m[6].empty() ? m[6] : "FlatOut 2", FO2_VERSION, m[0], m[1], m[2], m[3], m[4], m[5], tf::g_pw && tf::g_host ? "1" : "0", racing ? "racing" : "open"};
+    std::string f; for (int i = 0; i < 10; i++) { if (all || val[i] != g_set[i]) { g_set[i] = val[i]; if (g_mode == 1 && g_lobby) SetData(mm, g_lobby, KEYS[i], val[i].c_str()); } f += std::string(KEYS[i]) + "=" + val[i] + "\n"; }
+    L("steam: lobbygegevens %s", f.c_str()); for (char& c : f) if (c == '\n') c = ' ';
+    if (g_mode == 2) { char p[MAX_PATH]; sprintf_s(p, "%s\\lobby.txt", g_dir); FILE* o = _fsopen(p, "w", 0x20); if (o) { fprintf(o, "game=%s\nproto=1\nowner=%llu\ntype=%d\n", TAG, g_self, g_lobbyType); for (int i = 0; i < 10; i++) fprintf(o, "%s=%s\n", KEYS[i], g_set[i].c_str()); fclose(o); } }
+}
+static u64 g_joinOwner; static DWORD g_joinAsk;
 static void Result(u64 c) {
     BYTE b[64] = {}; bool bad = false;
-    if (c == g_cCreate) { g_cCreate = 0; if (CallResult(g_pipe, c, b, sizeof b, 513, &bad) && !bad && *(int*)b == 1) { g_lobby = *(u64*)(b + 8); char o[24]; sprintf_s(o, "%llu", g_self); SetData(mm, g_lobby, "game", TAG); SetData(mm, g_lobby, "proto", "1"); SetData(mm, g_lobby, "owner", o); g_wantList = 1; L("steam: lobby gemaakt"); } else L("steam: lobby maken mislukt (%d)", *(int*)b); }
+    if (c == g_cCreate) { g_cCreate = 0; if (CallResult(g_pipe, c, b, sizeof b, 513, &bad) && !bad && *(int*)b == 1) { g_lobby = *(u64*)(b + 8); char o[24]; sprintf_s(o, "%llu", g_self); SetData(mm, g_lobby, "game", TAG); SetData(mm, g_lobby, "proto", "1"); SetData(mm, g_lobby, "owner", o); g_wantList = 1; L("steam: lobby gemaakt (type %d)", g_lobbyType); Meta(true); } else L("steam: lobby maken mislukt (%d)", *(int*)b); }
     else if (c == g_cList) { g_cList = 0; if (!CallResult(g_pipe, c, b, sizeof b, 510, &bad) || bad) return; unsigned n = *(unsigned*)b; static unsigned last = ~0u; if (n != last) { last = n; L("steam: %u lobby's gevonden", n); }
-        EnterCriticalSection(&g_lk); for (auto& p : g_peers) p.host = false; for (unsigned i = 0; i < n; i++) { u64 q = LobbyAt(mm, i); if (q == g_lobby && q) { static bool once; if (!once) { once = true; L("steam: eigen lobby staat in de lijst"); } } AddPeer(_strtoui64(GetData(mm, q, "owner"), 0, 10), true); } LeaveCriticalSection(&g_lk); }
+        if (tf::g_join) return; EnterCriticalSection(&g_lk); for (auto& p : g_peers) p.host = false; for (unsigned i = 0; i < n; i++) { u64 q = LobbyAt(mm, i); if (q == g_lobby && q) { static bool once; if (!once) { once = true; L("steam: eigen lobby staat in de lijst"); } } AddPeer(_strtoui64(GetData(mm, q, "owner"), 0, 10), true); } LeaveCriticalSection(&g_lk); }
 }
 static DWORD WINAPI Main(void* dir) {
     WSADATA w; WSAStartup(0x202, &w);
     if (g_mode == 2) { g_self = 0x0110000100000000ull + 0x1000 + g_n; g_fake = socket(AF_INET, SOCK_DGRAM, 0); sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons((WORD)(24800 + g_n)); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); if (bind(g_fake, (sockaddr*)&a, sizeof a)) L("nep-steam: bind mislukt"); DWORD no = 0, q; WSAIoctl(g_fake, 0x9800000C, &no, 4, 0, 0, &q, 0, 0); u_long nb = 1; ioctlsocket(g_fake, FIONBIO, &nb); }
     else if (WaitForSingleObject(g_go, 60000), !Load((char*)dir)) { g_mode = 0; SetEvent(g_ready); return 0; }
     g_selfIp = IpOf(g_self); g_probe = socket(AF_INET, SOCK_DGRAM, 0); { sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(ProbeAddr()); a.sin_port = htons((WORD)(g_mode == 2 ? 24900 + g_n : 24900)); if (bind(g_probe, (sockaddr*)&a, sizeof a)) L("steam: peiling mislukt (%d)", WSAGetLastError()); DWORD no = 0, q; WSAIoctl(g_probe, 0x9800000C, &no, 4, 0, 0, &q, 0, 0); }
-    if (g_mode == 2) { EnterCriticalSection(&g_lk); for (int i = 2; i <= 3; i++) if (i != g_n) AddPeer(0x0110000100000000ull + 0x1000 + i, true); LeaveCriticalSection(&g_lk); }
+    if (g_mode == 2) { EnterCriticalSection(&g_lk); for (int i = 2; i <= 3; i++) if (i != g_n) AddPeer(0x0110000100000000ull + 0x1000 + i, tf::g_join != 2 || tf::g_joinId == 0x0110000100000000ull + 0x1000 + i); LeaveCriticalSection(&g_lk); }
     L("steam: klaar (%s), ons adres 10.77.%lu.%lu", g_mode == 2 ? "nep" : "Spacewar", g_selfIp >> 8 & 255, g_selfIp & 255); SetEvent(g_ready);
     timeBeginPeriod(1); CreateThread(0, 0, FromGame, 0, 0, 0); DWORD tProbe = 0, tList = 0, tLog = 0; bool hosting = false;
     for (;;) {
         DWORD now = GetTickCount();
         if (g_mode == 2) { char b[2100]; sockaddr_in a; int l = sizeof a, n; while ((n = recvfrom(g_fake, b, sizeof b, 0, (sockaddr*)&a, &l)) > 0) { In(0x0110000100000000ull + 0x1000 + (ntohs(a.sin_port) - 24800), b, n); l = sizeof a; } }
         else {
-            RunFrame(g_pipe); Msg m; while (NextCb(g_pipe, &m)) { if (m.cb == 703) Result(*(u64*)m.p); else if (m.cb == 1251) { Ident i; memcpy(&i, m.p, sizeof i); if (i.type == 16) Accept(nm, &i); } else if (m.cb == 1252) L("steam: verbinding met een speler mislukt"); FreeCb(g_pipe); }
+            RunFrame(g_pipe); Msg m; while (NextCb(g_pipe, &m)) { if (m.cb == 703) Result(*(u64*)m.p); else if (m.cb == 1251) { Ident i; memcpy(&i, m.p, sizeof i); if (i.type == 16) Accept(nm, &i); } else if (m.cb == 1252) L("steam: verbinding met een speler mislukt"); else if (m.cb == 505 && tf::g_join == 2 && !g_joinOwner && *(u64*)m.p == tf::g_joinId) { const char* o = GetData(mm, tf::g_joinId, "owner"); u64 w = o ? _strtoui64(o, 0, 10) : 0; const char* pw = GetData(mm, tf::g_joinId, "pw"); if (w) { g_joinOwner = w; EnterCriticalSection(&g_lk); AddPeer(w, true); LeaveCriticalSection(&g_lk); L("steam: lobby van -join gevonden%s", pw && *pw == '1' && !tf::g_pw ? " (vraagt een wachtwoord, -password ontbreekt)" : ""); } else L("steam: lobby van -join heeft (nog) geen eigenaar"); } FreeCb(g_pipe); }
             void* q[64]; int n = Recv(nm, 0, q, 64); for (int i = 0; i < n; i++) { BYTE* r = (BYTE*)q[i]; In(*(u64*)(r + 24), *(char**)r, *(int*)(r + 4)); Release(r); }
-            if (!g_cList && ((g_wantList && now - tList > 2000) || (g_lobbyType == 3 && g_lobby && now - tList > 4000))) { g_wantList = 0; tList = now; FiltStr(mm, "game", TAG, 0); FiltStr(mm, "proto", "1", 0); FiltDist(mm, 3); g_cList = ReqList(mm); }
+            if (tf::g_join == 2 && !g_joinOwner && now - g_joinAsk > 3000) { g_joinAsk = now; if ((tf::g_joinId >> 52) == 0x011) { g_joinOwner = tf::g_joinId; EnterCriticalSection(&g_lk); AddPeer(g_joinOwner, true); LeaveCriticalSection(&g_lk); L("steam: -join is een speler, geen lobby"); } else ReqData(mm, tf::g_joinId); }
+            if (!tf::g_join && !g_cList && ((g_wantList && now - tList > 2000) || (g_lobbyType == 3 && g_lobby && now - tList > 4000))) { g_wantList = 0; tList = now; FiltStr(mm, "game", TAG, 0); FiltStr(mm, "proto", "1", 0); FiltDist(mm, 3); g_cList = ReqList(mm); }
         }
         if (now - tProbe > 2000) { tProbe = now; Probe(); }
         bool h = g_hostSeen && now - g_hostSeen < 7000; if (h != hosting) { hosting = h; L("steam: spel staat %s", h ? "open" : "niet meer open"); }
-        if (g_mode == 1) { if (h && !g_lobby && !g_cCreate) g_cCreate = CreateLobby(mm, g_lobbyType, 8); if (!h && g_lobby) { LeaveLobby(mm, g_lobby); g_lobby = 0; } }
+        bool racing = !InMenu(); // tijdens de race antwoordt het spel niet op zoekvragen; de lobby blijft dan staan met state=racing
+        if (g_mode == 1) { if (h && !g_lobby && !g_cCreate) g_cCreate = CreateLobby(mm, g_lobbyType, 8); if (!h && !racing && g_lobby) { LeaveLobby(mm, g_lobby); g_lobby = 0; L("steam: lobby gesloten"); } if (g_lobby) Meta(false); }
+        if (g_mode == 2) { if (h && !g_fakeLobby) { g_fakeLobby = true; L("nep-steam: lobby gemaakt (type %d)", g_lobbyType); Meta(true); } if (!h && !racing && g_fakeLobby) { g_fakeLobby = false; L("nep-steam: lobby gesloten"); } if (g_fakeLobby) Meta(false); }
         if (now - tLog > 20000) { tLog = now; L("steam: pakketten uit %ld, in %ld", g_toSteam, g_fromSteam); }
         Sleep(1);
     }
 }
 static void Start(const char* dir, int loop) {
     char v[16] = ""; GetEnvironmentVariableA("FO2_STEAM", v, 16); g_mode = !strcmp(v, "fake") && loop ? 2 : *v == '1' ? 1 : 0; if (!g_mode) return; g_n = loop;
-    if (GetEnvironmentVariableA("FO2_LOBBY", v, 16)) g_lobbyType = atoi(v);
+    if (tf::g_host == 1 || tf::g_join == 1) { L("steam: uit (-host/-join lan maakt geen Steam-lobby)"); g_mode = 0; return; }
+    if (tf::g_who >= 0) g_lobbyType = tf::g_who; if (GetEnvironmentVariableA("FO2_LOBBY", v, 16)) g_lobbyType = atoi(v);
     static char d[MAX_PATH]; strcpy_s(d, dir); InitializeCriticalSection(&g_lk); g_ready = CreateEventA(0, TRUE, FALSE, 0); g_go = CreateEventA(0, TRUE, FALSE, 0); CreateThread(0, 0, Main, d, 0, 0);
 }
 static bool On() { if (!g_mode) return false; WaitForSingleObject(g_ready, 10000); return g_mode != 0; }

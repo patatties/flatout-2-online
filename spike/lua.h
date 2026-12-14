@@ -19,9 +19,11 @@ static void Ini(char* p) { sprintf_s(p, MAX_PATH, "%s\\FlatOut2Online.ini", g_di
 typedef int (__cdecl* Fn)(void*); static Fn o_lock[6];
 template<int N> static int __cdecl Locked(void* l) { if (!g_unlock) return o_lock[N](l); ((void (__cdecl*)(void*, int))0x5B49C0)(l, 0); return 1; } // lua_pushboolean
 static bool Patch(const char* name, std::string& s) {
+    tf::PatchLobby(name, s); if (tf::Patch(name, s)) return true; // TwoFly: hosten/meedoen vanaf de opdrachtregel (twofly.h)
     // Het menu praat met de hook via loadstring("", "=fo2 ..."): de naam is het bericht.
     if (!strncmp(name, "=fo2 unlock=", 12)) { g_unlock = name[12] == '1'; char p[MAX_PATH]; Ini(p); WritePrivateProfileStringA("Game", "UnlockEverything", g_unlock ? "1" : "0", p); L("unlock everything: %d", g_unlock); return true; }
     if (!_stricmp(name, "@data/scripts/MultiplayerCreateGame.bed") || !_stricmp(name, "@data/scripts/MultiplayerLobby.bed") || !_stricmp(name, "@data/scripts/LobbyChangeOptions.bed")) {
+        s = std::string("fo2_unlock=") + (g_unlock ? "1" : "0") + "\n" + s; // ook als het instellingenmenu nog niet geladen is (-unlock)
         // Multiplayer geeft de gewone autos al vrij, maar laat de stuntautos weg buiten de stunts. Met de optie aan staan die er ook bij.
         static const char a[] = "if path[3] ~= \"stunt\" then", b[] = "if fo2_unlock == 1 or path[3] ~= \"stunt\" then"; int n = 0;
         for (size_t i = 0; (i = s.find(a, i)) != std::string::npos; i += sizeof b - 1, n++) s.replace(i, sizeof a - 1, b);
@@ -51,6 +53,7 @@ static bool Patch(const char* name, std::string& s) {
 template<int N> static void Wrap(DWORD slot, DWORD fn) { void** v = (void**)slot; if ((DWORD)*v != fn) { L("slotfunctie %08lX niet herkend", fn); return; } DWORD o; VirtualProtect(v, 4, PAGE_READWRITE, &o); *(void**)&o_lock[N] = *v; *v = (void*)Locked<N>; VirtualProtect(v, 4, o, &o); }
 static void StartUnlock() {
     char p[MAX_PATH]; Ini(p); g_unlock = GetPrivateProfileIntA("Game", "UnlockEverything", 0, p) != 0;
+    if (tf::g_unlock >= 0) { g_unlock = tf::g_unlock == 1; L("unlock everything: %d (opdrachtregel of FO2_UNLOCK, alleen deze keer)", g_unlock); }
     Wrap<0>(0x696F50, 0x4660A0); Wrap<1>(0x697258, 0x4747B0); Wrap<2>(0x697270, 0x4748F0); Wrap<3>(0x6972DC, 0x474F20); Wrap<4>(0x6972AC, 0x474C50); Wrap<5>(0x697288, 0x474A50);
 }
 static void Start() { // verplaats de eerste 6 bytes (push ebp; mov ebp,esp; sub esp,18h)

@@ -4,7 +4,7 @@
 #include <string>
 int main(int c, char** v) {
     if (c < 4) return 2;
-    std::string dir = v[1], dll = v[2], cmd = "\"" + dir + "\\FlatOut2.exe\""; for (int i = 4; i < c; i++) cmd += std::string(" ") + v[i];
+    std::string dir = v[1], dll = v[2], cmd = "\"" + dir + "\\FlatOut2.exe\""; for (int i = 4; i < c; i++) { std::string a = v[i]; cmd += a.find(' ') != std::string::npos ? " \"" + a + "\"" : " " + a; }
     HANDLE job = CreateJobObjectA(0, 0); JOBOBJECT_EXTENDED_LIMIT_INFORMATION j = {}; j.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     SetInformationJobObject(job, JobObjectExtendedLimitInformation, &j, sizeof j);
     STARTUPINFOA s = {sizeof s}; s.dwFlags = STARTF_USESHOWWINDOW; s.wShowWindow = SW_SHOWNOACTIVATE; PROCESS_INFORMATION p;
