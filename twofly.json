@@ -2,7 +2,7 @@
   "id": "flatout-2",
   "title": "FlatOut 2",
   "type": "mod",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "requires_vanilla": { "files": ["FlatOut2.exe"], "sha256": { "FlatOut2.exe": "612C6C45D6E675B11751FEDB3A11D7674FA381CDA1921EC852073464C3D5BA20" } },
   "entry": "FlatOut 2 Online.exe",
   "update": { "provider": "github-releases", "repo": "patatties/flatout-2-online" },

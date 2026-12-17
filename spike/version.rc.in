@@ -1,0 +1,28 @@
+#include <winver.h>
+#include "version.h"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION FO2_VERSION_MAJOR,FO2_VERSION_MINOR,FO2_VERSION_PATCH,0
+ PRODUCTVERSION FO2_VERSION_MAJOR,FO2_VERSION_MINOR,FO2_VERSION_PATCH,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "FlatOut 2 Online"
+      VALUE "FileVersion", FO2_VERSION
+      VALUE "ProductName", "FlatOut 2 Online"
+      VALUE "ProductVersion", FO2_VERSION
+      VALUE "OriginalFilename", "FlatOut 2 Online.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
